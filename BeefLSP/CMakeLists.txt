@@ -140,11 +140,24 @@ else()
     target_link_directories(beeflsp PRIVATE ${LLVM_LIBRARY_DIRS})
   endif()
 
+  set(BEEFLSP_SYSTEM_LIBS LLVM-22 ${LLVM_SYSTEM_LIBS} pthread dl ${CMAKE_DL_LIBS})
+
+  # The DAP server uses IDEHelper's debugger C API, which on Linux forwards to
+  # LLDB. IDEHelper is a static library, so the LLDB dependency has to be
+  # repeated here to resolve the references in the final executable.
+  if (UNIX AND NOT APPLE AND BF_DBG_HOST)
+    find_library(BEEFLSP_LLDB_LIBRARY NAMES lldb-22 liblldb-22 lldb liblldb HINTS ${LLVM_LIBRARY_DIRS})
+    if (BEEFLSP_LLDB_LIBRARY)
+      list(APPEND BEEFLSP_SYSTEM_LIBS "${BEEFLSP_LLDB_LIBRARY}")
+    else()
+      message(WARNING "LLDB was not found; beeflsp debugging may fail to link")
+    endif()
+  endif()
+
   target_link_libraries(beeflsp PRIVATE
     "$<TARGET_FILE:IDEHelper>"
     "$<TARGET_FILE:BeefySysLib>"
-    LLVM-22 ${LLVM_SYSTEM_LIBS}
-    pthread dl ${CMAKE_DL_LIBS}
+    ${BEEFLSP_SYSTEM_LIBS}
   )
   add_dependencies(beeflsp IDEHelper BeefySysLib)
 endif()
