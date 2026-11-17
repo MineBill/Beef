@@ -29,8 +29,10 @@ USING_NS_BF;
 
 ///
 
+#if defined(BF_PLATFORM_WINDOWS)
 #pragma comment(lib, "imm32.lib")
 #pragma comment(lib, "version.lib")
+#endif
 
 bool (SDLCALL* bf_SDL_Init)(SDL_InitFlags flags);
 void (SDLCALL* bf_SDL_Quit)(void);
@@ -805,7 +807,7 @@ void SdlBFApp::ProcessSDLEvents()
 				SdlBFWindow* sdlBFWindow = GetSdlWindowFromId(sdlEvent.button.windowID);
 				if ((sdlBFWindow == NULL))
 					break;
-				
+
 				if ((sdlEvent.motion.xrel == 0) && (sdlEvent.motion.yrel == 0) && (!sdlBFWindow->mWindowReady))
 				{
 					// Ignore the initial mouse motion event that SDL sends when creating a window if it is under the mouse cursor
@@ -872,7 +874,7 @@ void SdlBFApp::ProcessSDLEvents()
 				{
 					const int key = SDLConvertKeyCode(sdlEvent.key.key);
 					sdlBFWindow->mKeyDownFunc(sdlBFWindow, key, sdlEvent.key.repeat);
-					
+
 					if (key < KEYCODE_MAX)
 						sdlBFWindow->mIsKeyDown[key] = true;
 
@@ -888,7 +890,7 @@ void SdlBFApp::ProcessSDLEvents()
 							sdlBFWindow->mKeyCharFunc(sdlBFWindow, isControlDown ? '\x7F' : '\b');
 						}
 						break;
-							
+
 						case SDLK_TAB:
 							sdlBFWindow->mKeyCharFunc(sdlBFWindow, '\t');
 							break;
