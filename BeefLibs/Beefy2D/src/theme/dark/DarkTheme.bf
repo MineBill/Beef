@@ -413,7 +413,7 @@ namespace Beefy.theme.dark
 		public static uint32 COLOR_SCROLLBAR        = 0xFF202026;
 		public static uint32 COLOR_SCROLLBAR_THUMB  = 0xFF4A4A55;
 		public static uint32 COLOR_SCROLLBAR_THUMB_HOVER = 0xFF5C5C68;
-		public static uint32 COLOR_SHADOW           = 0x60000000;
+		public static uint32 COLOR_SHADOW           = 0x20000000;
 		public static float SURFACE_RADIUS          = 4.0f;
 		public static float SURFACE_BORDER_WIDTH    = 1.0f;
 		public static float SHADOW_RADIUS           = 4.0f;
