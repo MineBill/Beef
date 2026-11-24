@@ -291,6 +291,15 @@ class WinNativeConsoleProvider : ConsoleProvider
 	[CLink]
 	public static extern Windows.IntBool GetConsoleSelectionInfo(out CONSOLE_SELECTION_INFO selectionInfo);
 
+	[CLink, CallingConvention(.Stdcall)]
+	public static extern Windows.IntBool GetConsoleMode(Windows.Handle handle, out uint32 mode);
+
+	[CLink, CallingConvention(.Stdcall)]
+	public static extern Windows.IntBool SetConsoleMode(Windows.Handle handle, uint32 mode);
+
+	const uint32 ENABLE_PROCESSED_OUTPUT = 0x0001;
+	const uint32 ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004;
+
 	[CLink]
 	public static extern Windows.IntBool WriteConsoleInputW(Windows.Handle handle, INPUT_RECORD* eventsPtr, int32 eventCount, out int32 numEventsWritten);
 
@@ -435,6 +444,26 @@ class WinNativeConsoleProvider : ConsoleProvider
 	{
 		return Windows.CreateFileA(input ? "CONIN$" : "CONOUT$",
 			Windows.GENERIC_READ | Windows.GENERIC_WRITE, .ReadWrite, null, .Open, 0, default);
+	}
+
+	// Console screen buffers don't parse ANSI/VT sequences unless this mode is set,
+	// and it is off by default for a newly created buffer. Enabling it means programs
+	// which emit SGR color codes get their output converted into cell attributes by
+	// the console host before we read the buffer. The mode belongs to the screen
+	// buffer, so it covers every process writing to the console we are attached to.
+	public static void EnableVTProcessing()
+	{
+		var outHandle = OpenConsoleHandle(false);
+		defer
+		{
+			if (!outHandle.IsInvalid)
+				outHandle.Close();
+		}
+
+		uint32 mode;
+		if (!GetConsoleMode(outHandle, out mode))
+			return;
+		SetConsoleMode(outHandle, mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 	}
 
 	public bool GetScreenInfo(ScreenInfo screenInfo)
@@ -640,6 +669,7 @@ class WinNativeConsoleProvider : ConsoleProvider
 		else*/
 
 		AllocConsole();
+		EnableVTProcessing();
 
 		var window = GetConsoleWindow();
 

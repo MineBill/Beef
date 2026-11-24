@@ -10144,6 +10144,7 @@ namespace IDE
 								if (WinNativeConsoleProvider.AttachConsole(startDebugCmd.mConsoleProcessId))
 								{
 									// Worked
+									WinNativeConsoleProvider.EnableVTProcessing();
 									WinNativeConsoleProvider.ClearConsole();
 									mConsolePanel.mBeefConAttachState = .Attached(startDebugCmd.mConsoleProcessId);
 									startDebugCmd.mConnectedToConsole = true;
