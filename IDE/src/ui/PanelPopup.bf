@@ -38,7 +38,7 @@ namespace IDE.ui
 				g.FillRect(0, 0, mWidth, mHeight);*/
 
 			float radius = DarkTheme.SURFACE_RADIUS * DarkTheme.sScale;
-			g.FillRoundedRectShadow(GS!(2), GS!(2), mWidth - GS!(2), mHeight - GS!(2), radius,
+			g.FillRoundedRectShadow(0, 0, mWidth, mHeight, radius,
 				DarkTheme.SHADOW_RADIUS * DarkTheme.sScale, DarkTheme.COLOR_SHADOW);
 
 			base.Draw(g);

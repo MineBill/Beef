@@ -13898,7 +13898,14 @@ namespace IDE
 			//
 			{
 				BFWindow.Flags flags = .ThickFrame | .SysMenu | .Caption | .Minimize | .Maximize |
-					.QuitOnClose | .PopupPosition | .AcceptFiles | .ClientDecorations | .NoLayered;
+					.QuitOnClose | .PopupPosition | .AcceptFiles | .NoLayered;
+#if BF_PLATFORM_WINDOWS
+				// Draw the title bar and window controls in the client area.
+				flags |= .ClientDecorations;
+#else
+				// Use the platform's own decorations so moving and resizing are handled by the WM.
+				flags |= .Border | .Resizable;
+#endif
 				// Automated runs come up behind whatever the user is working in: shown without
 				// activation, and not maximized, since a maximized placement activates regardless.
 				bool background = (mRunningTestScript) || (mMCPPort >= 0);

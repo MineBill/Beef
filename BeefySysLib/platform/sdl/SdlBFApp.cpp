@@ -109,6 +109,7 @@ static SDL_Cursor* (SDLCALL* bf_SDL_GetDefaultCursor)();
 static SDL_Cursor* (SDLCALL* bf_SDL_CreateSystemCursor)(SDL_SystemCursor id);
 static bool (SDLCALL* bf_SDL_SetCursor)(SDL_Cursor* cursor);
 static SDL_WindowFlags (SDLCALL* bf_SDL_GetWindowFlags)(SDL_Window *window);
+static bool (SDLCALL* bf_SDL_SetWindowHitTest)(SDL_Window* window, SDL_HitTest callback, void* callbackData);
 static bool (SDLCALL* bf_SDL_HideWindow)(SDL_Window *window);
 static bool (SDLCALL* bf_SDL_RestoreWindow)(SDL_Window *window);
 static bool (SDLCALL* bf_SDL_MinimizeWindow)(SDL_Window *window);
@@ -139,6 +140,8 @@ static int bfMouseBtnOf[8] = {
 	4, // 5: X2
 	0, 0 // Padding
 };
+
+static SDL_HitTestResult SDLCALL SdlHitTestCallback(SDL_Window* sdlWindow, const SDL_Point* area, void* data);
 
 static BfpDynLib* gSDLModule;
 
@@ -210,10 +213,58 @@ BF_EXPORT void BF_CALLTYPE BFApp_RegisterAppIcon(uint8* imageData, int size)
 	gAppIconSurface = bf_SDL_CreateSurfaceFrom(image->mWidth, image->mHeight, SDL_PIXELFORMAT_ABGR8888, image->mBits, image->mWidth*4);
 }
 
+// SDL popup windows (tooltips and menus) are positioned relative to their parent window, while
+// Beef passes all window positions in absolute screen coordinates. Convert between the two.
+static void SDLGetParentPosition(BFWindow* parent, int& x, int& y)
+{
+	x = 0;
+	y = 0;
+
+	// A popup's position is relative to its parent, which may itself be a popup (a submenu).
+	// SDL accumulates the offsets of every popup in the parent chain plus the first non-popup.
+	int totalX = 0;
+	int totalY = 0;
+	BFWindow* curWindow = parent;
+	while (curWindow != NULL)
+	{
+		SdlBFWindow* curSdlWindow = (SdlBFWindow*)curWindow;
+		if (curSdlWindow->mSDLWindow == NULL)
+			break;
+
+		int curX = 0;
+		int curY = 0;
+		bf_SDL_GetWindowPosition(curSdlWindow->mSDLWindow, &curX, &curY);
+		totalX += curX;
+		totalY += curY;
+
+		if (!curSdlWindow->mIsPopup)
+			break;
+		curWindow = curWindow->mParent;
+	}
+
+	x = totalX;
+	y = totalY;
+}
+
+static void SDLAdjustPopupPosition(BFWindow* parent, bool isPopup, int& x, int& y)
+{
+	if ((parent == NULL) || (!isPopup))
+		return;
+
+	int parentX = 0;
+	int parentY = 0;
+	SDLGetParentPosition(parent, parentX, parentY);
+	x -= parentX;
+	y -= parentY;
+}
+
 SdlBFWindow::SdlBFWindow(BFWindow* parent, const StringImpl& title, int x, int y, int width, int height, int64 windowFlags)
 {
 	memset(mIsKeyDown, 0, sizeof(mIsKeyDown));
 	mWindowReady = false;
+	mFlags = windowFlags;
+	// SDL popup windows (tooltips and menus) are positioned relative to their parent
+	mIsPopup = (windowFlags & (BFWINDOW_TOOLTIP | BFWINDOW_FAKEFOCUS)) != 0;
 
 	bool wantScale = (windowFlags & BFWINDOW_LOGICAL_COORDS) == 0;
 
@@ -271,7 +322,9 @@ SdlBFWindow::SdlBFWindow(BFWindow* parent, const StringImpl& title, int x, int y
 
 	SDL_PropertiesID props = bf_SDL_CreateProperties();
 	bf_SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN, true);
-	bf_SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, (windowFlags & BFWINDOW_RESIZABLE) != 0);
+	// WS_THICKFRAME also gives Windows a resizable border, so treat it the same way here.
+	bool isResizable = (windowFlags & (BFWINDOW_RESIZABLE | BFWINDOW_THICKFRAME)) != 0;
+	bf_SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, isResizable);
 	bf_SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, (windowFlags & BFWINDOW_FULLSCREEN) != 0);
 	bf_SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, (windowFlags & BFWINDOW_BORDER) == 0);
 	bf_SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, (windowFlags & BFWINDOW_DEST_ALPHA) != 0);
@@ -304,13 +357,7 @@ SdlBFWindow::SdlBFWindow(BFWindow* parent, const StringImpl& title, int x, int y
 		bf_SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, parentWindow);
 		bf_SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, (windowFlags & BFWINDOW_MODAL) != 0);
 
-		if ((windowFlags & BFWINDOW_TOOLTIP | BFWINDOW_FAKEFOCUS) != 0) // Tooltips and menus have relative positioning to their parent.
-		{
-			int parentX, parentY;
-			bf_SDL_GetWindowPosition(parentWindow, &parentX, &parentY);
-			logicalX -= parentX;
-			logicalY -= parentY;
-		}
+		SDLAdjustPopupPosition(parent, mIsPopup, logicalX, logicalY);
 	}
 
 #ifdef BF_PLATFORM_FULLSCREEN
@@ -327,6 +374,11 @@ SdlBFWindow::SdlBFWindow(BFWindow* parent, const StringImpl& title, int x, int y
 
 	bf_SDL_DestroyProperties(props);
 	//printf("Created %i : %s Scale:%f\n", bf_SDL_GetWindowID(mSDLWindow), title.c_str(), bf_SDL_GetWindowDisplayScale(mSDLWindow));
+
+	// Drive edge resizing and title bar dragging from our own hit testing when the window has no
+	// native decorations (see BFWINDOW_CLIENT_DECORATIONS).
+	if ((mSDLWindow != NULL) && (bf_SDL_SetWindowHitTest != NULL))
+		bf_SDL_SetWindowHitTest(mSDLWindow, SdlHitTestCallback, this);
 
 	if (gAppIconSurface)
 		bf_SDL_SetWindowIcon(mSDLWindow, gAppIconSurface);
@@ -358,14 +410,7 @@ SdlBFWindow::SdlBFWindow(BFWindow* parent, const StringImpl& title, int x, int y
 		int correctedLogicalH = (int)(height / actualScale + 0.5f);
 		if (parent != NULL)
 		{
-			SDL_Window* parentWindow = ((SdlBFWindow*)parent)->mSDLWindow;
-			int parentX, parentY;
-			bf_SDL_GetWindowPosition(parentWindow, &parentX, &parentY);
-			if ((windowFlags & BFWINDOW_TOOLTIP | BFWINDOW_FAKEFOCUS) != 0)
-			{
-				correctedLogicalX -= parentX;
-				correctedLogicalY -= parentY;
-			}
+			SDLAdjustPopupPosition(parent, mIsPopup, correctedLogicalX, correctedLogicalY);
 		}
 		//printf("Correcting position and size to Pixel: %d,%d %dx%d Logical: %d,%d %dx%d\n", x, y, width, height, correctedLogicalX, correctedLogicalY, correctedLogicalW, correctedLogicalH);
 		bf_SDL_SetWindowPosition(mSDLWindow, correctedLogicalX, correctedLogicalY);
@@ -497,6 +542,102 @@ static void SDLPixelToLogical(SDL_Window* window, int pixelX, int pixelY, int* o
 		*outX = (int)(pixelX * scaleX + 0.5f);
 	if (outY)
 		*outY = (int)(pixelY * scaleY + 0.5f);
+}
+
+// Converts a point in SDL window coordinates (which are logical, and may be scaled on Wayland)
+// to our pixel-based client coordinates.
+static void SDLGetHitTestPoint(SDL_Window* window, int x, int y, int* outX, int* outY)
+{
+	SDLLogicalToPixel(window, x, y, outX, outY);
+
+	// Beef's hit testing works in window-origin-relative screen coordinates, and the Beef-side
+	// hit test implementations subtract the client origin from them. Wayland doesn't expose
+	// window positions for top-levels, so its offset stays 0 and the coordinates are client-local.
+	int windowX = 0;
+	int windowY = 0;
+	bf_SDL_GetWindowPosition(window, &windowX, &windowY);
+	*outX += windowX;
+	*outY += windowY;
+}
+
+static SDL_HitTestResult SdlConvertHitTestResult(int result)
+{
+	// Values match the Windows HT* constants that Beef's HitTestResult uses.
+	switch (result)
+	{
+	case 2: // Caption
+		return SDL_HITTEST_DRAGGABLE;
+	case 10: // Left
+		return SDL_HITTEST_RESIZE_LEFT;
+	case 11: // Right
+		return SDL_HITTEST_RESIZE_RIGHT;
+	case 12: // Top
+		return SDL_HITTEST_RESIZE_TOP;
+	case 13: // TopLeft
+		return SDL_HITTEST_RESIZE_TOPLEFT;
+	case 14: // TopRight
+		return SDL_HITTEST_RESIZE_TOPRIGHT;
+	case 15: // Bottom
+		return SDL_HITTEST_RESIZE_BOTTOM;
+	case 16: // BottomLeft
+		return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+	case 17: // BottomRight
+		return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+	}
+	return SDL_HITTEST_NORMAL;
+}
+
+static SDL_HitTestResult SDLCALL SdlHitTestCallback(SDL_Window* sdlWindow, const SDL_Point* area, void* data)
+{
+	SdlBFWindow* window = (SdlBFWindow*)data;
+	if ((window == NULL) || (window->mHitTestFunc == NULL))
+		return SDL_HITTEST_NORMAL;
+
+	int x;
+	int y;
+	SDLGetHitTestPoint(sdlWindow, area->x, area->y, &x, &y);
+	int result = window->mHitTestFunc(window, x, y);
+	if (result != -3) // HitTestResult.NotHandled
+		return SdlConvertHitTestResult(result);
+
+	if ((window->mFlags & BFWINDOW_CLIENT_DECORATIONS) == 0)
+		return SDL_HITTEST_NORMAL;
+
+	// The window has no native frame, so emulate the resize borders Windows would provide.
+	if ((bf_SDL_GetWindowFlags(sdlWindow) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)) != 0)
+		return SDL_HITTEST_NORMAL;
+
+	int width = 0;
+	int height = 0;
+	bf_SDL_GetWindowSizeInPixels(sdlWindow, &width, &height);
+
+	int borderSize = (int)(6.0f * window->GetDPI() / 96.0f);
+	if (borderSize < 1)
+		borderSize = 1;
+
+	bool isLeft = x < borderSize;
+	bool isRight = x >= width - borderSize;
+	bool isTop = y < borderSize;
+	bool isBottom = y >= height - borderSize;
+
+	if (isTop && isLeft)
+		return SDL_HITTEST_RESIZE_TOPLEFT;
+	if (isTop && isRight)
+		return SDL_HITTEST_RESIZE_TOPRIGHT;
+	if (isBottom && isLeft)
+		return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+	if (isBottom && isRight)
+		return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+	if (isTop)
+		return SDL_HITTEST_RESIZE_TOP;
+	if (isBottom)
+		return SDL_HITTEST_RESIZE_BOTTOM;
+	if (isLeft)
+		return SDL_HITTEST_RESIZE_LEFT;
+	if (isRight)
+		return SDL_HITTEST_RESIZE_RIGHT;
+
+	return SDL_HITTEST_NORMAL;
 }
 
 static int SDLConvertKeyCode(SDL_Keycode scanCode)
@@ -709,6 +850,7 @@ void SdlBFApp::SDLInit()
 		BF_GET_SDLPROC(SDL_MaximizeWindow);
 		BF_GET_SDLPROC(SDL_ShowWindow);
 		BF_GET_SDLPROC(SDL_RaiseWindow);
+		BF_GET_SDLPROC(SDL_SetWindowHitTest);
 	}
 
 	bf_SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
@@ -1024,6 +1166,15 @@ void SdlBFWindow::GetPosition(int* x, int* y, int* width, int* height, int* clie
 	bf_SDL_GetWindowPosition(mSDLWindow, x, y);
 	bf_SDL_GetWindowSizeInPixels(mSDLWindow, width, height);
 
+	if (mIsPopup)
+	{
+		int parentX = 0;
+		int parentY = 0;
+		SDLGetParentPosition(mParent, parentX, parentY);
+		*x += parentX;
+		*y += parentY;
+	}
+
 	if (clientX)
 		*clientX = *x;
 	if (clientY)
@@ -1072,6 +1223,7 @@ void SdlBFWindow::SetClientPosition(int x, int y)
 	int logicalX = x;
 	int logicalY = y;
 	SDLPixelToLogical(mSDLWindow, x, y, &logicalX, &logicalY);
+	SDLAdjustPopupPosition(mParent, mIsPopup, logicalX, logicalY);
 	bf_SDL_SetWindowPosition(mSDLWindow, logicalX, logicalY);
 
 	//printf("SetClientPosition to Pixel: %d,%d Logical: %d,%d\n", x, y, logicalX, logicalY);
@@ -1085,6 +1237,7 @@ void SdlBFWindow::Resize(int x, int y, int width, int height, ShowKind showKind)
 	int logicalH = height;
 	SDLPixelToLogical(mSDLWindow, x, y, &logicalX, &logicalY);
 	SDLPixelToLogical(mSDLWindow, width, height, &logicalW, &logicalH);
+	SDLAdjustPopupPosition(mParent, mIsPopup, logicalX, logicalY);
 
 	//printf("Resize to Pixel: %d,%d %dx%d Logical: %d,%d %dx%d\n", x, y, width, height, logicalX, logicalY, logicalW, logicalH);
 
@@ -1106,6 +1259,14 @@ void SdlBFWindow::GetPlacement(int* normX, int* normY, int* normWidth, int* norm
 	int logicalX = 0;
 	int logicalY = 0;
 	bf_SDL_GetWindowPosition(mSDLWindow, &logicalX, &logicalY);
+	if (mIsPopup)
+	{
+		int parentX = 0;
+		int parentY = 0;
+		SDLGetParentPosition(mParent, parentX, parentY);
+		logicalX += parentX;
+		logicalY += parentY;
+	}
 	SDLLogicalToPixel(mSDLWindow, logicalX, logicalY, normX, normY);
 
 	bf_SDL_GetWindowSizeInPixels(mSDLWindow, normWidth, normHeight);

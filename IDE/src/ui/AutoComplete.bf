@@ -375,7 +375,7 @@ namespace IDE.ui
 				if (mOwnsWindow)
 				{
 					float popupRadius = DarkTheme.SURFACE_RADIUS * DarkTheme.sScale;
-	                g.FillRoundedRectShadow(GS!(2), GS!(2), boxWidth, drawHeight - GS!(2), popupRadius,
+	                g.FillRoundedRectShadow(0, 0, boxWidth - GS!(6), drawHeight - GS!(8), popupRadius,
 						DarkTheme.SHADOW_RADIUS * DarkTheme.sScale, DarkTheme.COLOR_SHADOW);
 
 	                base.Draw(g);
@@ -817,7 +817,7 @@ namespace IDE.ui
 								float drawHeight = mDocHeight;
 
 							    float popupRadius = DarkTheme.SURFACE_RADIUS * DarkTheme.sScale;
-							    g.FillRoundedRectShadow(drawX + GS!(2), drawY + GS!(2), mRightBoxAdjust - GS!(2), drawHeight - GS!(2),
+							    g.FillRoundedRectShadow(drawX, drawY, mRightBoxAdjust - GS!(8), drawHeight - GS!(8),
 									popupRadius, DarkTheme.SHADOW_RADIUS * DarkTheme.sScale, DarkTheme.COLOR_SHADOW);
 
 							    using (g.PushColor(DarkTheme.COLOR_MENU))

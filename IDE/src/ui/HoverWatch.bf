@@ -176,12 +176,13 @@ namespace IDE.ui
 
 			public override void DrawAll(Graphics g)
 			{
+				let spread = DarkTheme.SHADOW_RADIUS * DarkTheme.sScale;
 				float radius = DarkTheme.SURFACE_RADIUS * DarkTheme.sScale;
-				g.FillRoundedRectShadow(0, 0, mWidth + GS!(8), mHeight + GS!(8), radius,
-					DarkTheme.SHADOW_RADIUS * DarkTheme.sScale, DarkTheme.COLOR_SHADOW);
+				g.FillRoundedRectShadow(0, 0, mWidth, mHeight, radius,
+					spread, DarkTheme.COLOR_SHADOW);
 
 				using (g.PushColor(DarkTheme.COLOR_MENU))
-				    g.FillRoundedRect(0, 0, mWidth, mHeight, radius);
+					g.FillRoundedRect(0, 0, mWidth, mHeight, radius);
 
 				using (g.PushClip(0, 0, mWidth - GS!(3), mHeight))
 					base.DrawAll(g);

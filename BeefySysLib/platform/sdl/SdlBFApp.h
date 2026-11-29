@@ -22,6 +22,7 @@ public:
 	bool 					mHasPositionInit;
 	bool                    mIsMouseVisible;
 	bool					mWindowReady;
+	bool					mIsPopup;
 	bool					mIsKeyDown[KEYCODE_MAX];
 public:
 	SdlBFWindow(BFWindow* parent, const StringImpl& title, int x, int y, int width, int height, int64 windowFlags);

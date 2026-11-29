@@ -300,8 +300,10 @@ namespace IDE.ui
 			else if (gApp.AreTestsRunning())
 				bkgColor = 0xFF562143;
 
-            using (g.PushColor(bkgColor))
-                g.FillRect(0, 0, mWidth, mHeight);
+            using (g.PushColor(bkgColor)) {
+				g.FillRect(0, 0, mWidth, mHeight);
+				g.FillRect(0, 0, mWidth, mHeight);
+			}
 
 			// Helps debug MarkDirtys
 			/*using (g.PushColor(Color.FromHSV(Utils.RandFloat(), 1.0f, 1.0f)))

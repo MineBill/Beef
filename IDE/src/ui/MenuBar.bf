@@ -260,6 +260,12 @@ public class MenuBar : Widget
 	public this()
 	{
 		mSysMenuRoot.mRootMenuBar = this;
+	}
+
+	void CreateWindowButtons()
+	{
+		if (mWindowButtons.Count > 0)
+			return;
 
 		var minimizeButton = new WindowButton(.Minimize);
 		minimizeButton.mOnMouseClick.Add(new (evt) => { mWidgetWindow.Show(.Minimized); });
@@ -287,10 +293,17 @@ public class MenuBar : Widget
 	{
 		base.AddedToWindow();
 
-		if ((!mHitTestAdded) && (mWidgetWindow.mWindowFlags.HasFlag(.ClientDecorations)))
+		// The window controls and title are only ours to draw when we provide the client-side
+		// decorations. Platforms with native decorations (Linux, for example) supply their own.
+		if ((mWidgetWindow != null) && (mWidgetWindow.mWindowFlags.HasFlag(.ClientDecorations)))
 		{
-			mWidgetWindow.mOnHitTest.Add(new => HitTest);
-			mHitTestAdded = true;
+			CreateWindowButtons();
+
+			if (!mHitTestAdded)
+			{
+				mWidgetWindow.mOnHitTest.Add(new => HitTest);
+				mHitTestAdded = true;
+			}
 		}
 	}
 
@@ -428,6 +441,9 @@ public class MenuBar : Widget
 	{
 		base.Update();
 
+		if ((mWidgetWindow == null) || (!mWidgetWindow.mWindowFlags.HasFlag(.ClientDecorations)))
+			return;
+
 		// The title text is only updated through SetTitle, which doesn't mark us dirty, so track it
 		if ((mLastTitle == null) || (mLastTitle != mWidgetWindow.mTitle))
 		{
@@ -442,6 +458,9 @@ public class MenuBar : Widget
 		{
 			g.FillRect(0, 0, mWidth, mHeight);
 		}
+
+		if ((mWidgetWindow == null) || (!mWidgetWindow.mWindowFlags.HasFlag(.ClientDecorations)))
+			return;
 
 		// Window title, centered in the space the menu buttons and window controls don't use
 		let title = mWidgetWindow.mTitle;

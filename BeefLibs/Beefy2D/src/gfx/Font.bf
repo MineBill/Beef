@@ -315,7 +315,9 @@ namespace Beefy.gfx
 
 #if BF_PLATFORM_LINUX
 
-		const String FONTCONFIG_LIB = "libfontconfig.so";
+		// The runtime soname; end-user systems don't ship the unversioned libfontconfig.so
+		// development symlink that the linker would normally use.
+		const String FONTCONFIG_LIB = "libfontconfig.so.1";
 		static bool IsFontconfigAvailable { get; private set; }
 
 		[AlwaysInclude, StaticInitPriority(100)]
@@ -360,10 +362,15 @@ namespace Beefy.gfx
 			OutOfMemory
 		}
 
+		enum FcMatchKind : c_int
+		{
+			MatchPattern,
+			MatchFont,
+			MatchScan
+		}
+
 		const String FC_FAMILY = "family";
 		const String FC_STYLE = "style";
-		const String FC_WEIGHT = "weight";
-		const String FC_SLANT = "slant";
 		const String FC_FILE = "file";
 		const String FC_INDEX = "index";
 
@@ -376,6 +383,15 @@ namespace Beefy.gfx
 		static extern FcPattern* FcPatternCreate();
 		[CLink, Import(FONTCONFIG_LIB)]
 		static extern void FcPatternDestroy(FcPattern* p);
+		[CLink, Import(FONTCONFIG_LIB)]
+		static extern c_int FcPatternAddString(FcPattern* p, c_char* object, char8* s);
+
+		[CLink, Import(FONTCONFIG_LIB)]
+		static extern c_int FcConfigSubstitute(FcConfig* config, FcPattern* p, FcMatchKind kind);
+		[CLink, Import(FONTCONFIG_LIB)]
+		static extern void FcDefaultSubstitute(FcPattern* p);
+		[CLink, Import(FONTCONFIG_LIB)]
+		static extern FcPattern* FcFontMatch(FcConfig* config, FcPattern* p, FcResult* result);
 
 		[CLink, Import(FONTCONFIG_LIB)]
 		static extern FcObjectSet* FcObjectSetBuild(c_char* first, ...);
@@ -457,8 +473,10 @@ namespace Beefy.gfx
 		static void AddFontFaceInfo(List<FontFaceInfo> faceInfos, StringView fontPath, int32 faceIndex, StringView displayName)
 		{
 			FontFaceInfo info = new FontFaceInfo();
-			info.mPath = new String();
-			ResolveFontPath(fontPath, info.mPath);
+			String rawPath = scope String();
+			ResolveFontPath(fontPath, rawPath);
+
+			info.mPath = new String(rawPath);
 			if (faceIndex > 0)
 				info.mPath.AppendF("@{}", faceIndex);
 			if (!displayName.IsEmpty)
@@ -468,7 +486,8 @@ namespace Beefy.gfx
 			char8[512] styleBuf;
 			int32 flags = 0;
 			int32 weight = 400;
-			int32 faceCount = FTFont_GetFaceInfo(info.mPath, faceIndex, &familyBuf, 512, &styleBuf, 512, &flags, &weight);
+			// Query the raw path: the "@index" suffix is only understood by FTFont_Load.
+			int32 faceCount = FTFont_GetFaceInfo(rawPath, faceIndex, &familyBuf, 512, &styleBuf, 512, &flags, &weight);
 			if (faceCount > 0)
 			{
 				info.mFamily = new String(&familyBuf);
@@ -507,6 +526,183 @@ namespace Beefy.gfx
 				if (face.mDisplayName != null)
 					AddFontNameKey(face.mDisplayName, face.mPath);
 		}
+
+#if BF_PLATFORM_LINUX
+		// Fontconfig reports these as aliases rather than as real font families, so they never
+		// appear in the FcFontList enumeration and need to be resolved through FcFontMatch.
+		static StringView[] sGenericFontFamilies = new .[]("sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui", "emoji", "math") ~ delete _;
+
+		static bool IsGenericFontFamily(StringView fontName)
+		{
+			for (let genericFamily in sGenericFontFamilies)
+				if (fontName.Equals(genericFamily, true))
+					return true;
+			return false;
+		}
+
+		// Splits eg "monospace bold" into the generic family and the style suffix.
+		static bool SplitGenericFontName(StringView fontName, String outFamily, String outStyle)
+		{
+			for (let genericFamily in sGenericFontFamilies)
+			{
+				if (!fontName.StartsWith(genericFamily, .OrdinalIgnoreCase))
+					continue;
+				if (fontName.Length == genericFamily.Length)
+				{
+					outFamily.Append(genericFamily);
+					return true;
+				}
+				if (fontName[genericFamily.Length] != ' ')
+					continue;
+
+				outFamily.Append(genericFamily);
+				outStyle.Append(fontName.Substring(genericFamily.Length + 1));
+				return true;
+			}
+
+			return false;
+		}
+
+		// Resolves a requested name that isn't in the enumerated cache. Fontconfig treats generic
+		// families like "monospace" as aliases rather than as real font families, so they never
+		// appear in the FcFontList enumeration and have to go through FcFontMatch.
+		static bool TryResolveFontConfigFont(StringView fontName, String outPath)
+		{
+			if (!IsFontconfigAvailable)
+				return false;
+
+			String familyName = scope String();
+			String styleName = scope String();
+			bool isKnownName = IsGenericFontFamily(fontName);
+			if (!isKnownName)
+				isKnownName = SplitGenericFontName(fontName, familyName, styleName);
+			if (familyName.IsEmpty)
+				familyName.Append(fontName);
+
+			if (FcInit() == 0)
+				return false;
+			defer FcFini();
+
+			let pattern = FcPatternCreate();
+			if (pattern == null)
+				return false;
+			defer FcPatternDestroy(pattern);
+
+			FcPatternAddString(pattern, FC_FAMILY, familyName);
+			if (!styleName.IsEmpty)
+				FcPatternAddString(pattern, FC_STYLE, styleName);
+
+			FcConfigSubstitute(null, pattern, .MatchPattern);
+			FcDefaultSubstitute(pattern);
+
+			var result = default(FcResult);
+			let match = FcFontMatch(null, pattern, &result);
+			if ((match == null) || (result != .Match))
+				return false;
+			defer FcPatternDestroy(match);
+
+			// Only trust generic names and exact family matches. FcFontMatch always returns a
+			// fallback font for an unknown family, so accepting every successful match would
+			// silently turn eg "Segoe UI" into DejaVu Sans instead of letting the failure
+			// fallback mapping handle it.
+			bool accepted = isKnownName;
+			if (!accepted)
+			{
+				// A real family that just wasn't in the cache (eg an unreadable font file).
+				for (int32 i = 0; ; i++)
+				{
+					char8* pFamily = null;
+					if (FcPatternGetString(match, FC_FAMILY, i, &pFamily) != .Match)
+						break;
+					if ((pFamily != null) && (fontName.Equals(StringView(pFamily), true)))
+					{
+						accepted = true;
+						break;
+					}
+				}
+			}
+
+			if (!accepted)
+				return false;
+
+			char8* pFile = null;
+			if (FcPatternGetString(match, FC_FILE, 0, &pFile) != .Match)
+				return false;
+			if (pFile == null)
+				return false;
+
+			outPath.Append(pFile);
+
+			c_int index = 0;
+			if ((FcPatternGetInteger(match, FC_INDEX, 0, &index) == .Match) && (index > 0))
+				outPath.AppendF("@{}", index);
+
+			return true;
+		}
+
+		static void AddFontFile(List<FontFaceInfo> faceInfos, String filePath)
+		{
+			char8[512] familyBuf;
+			char8[512] styleBuf;
+			int32 flags = 0;
+			int32 weight = 400;
+			int32 faceCount = FTFont_GetFaceInfo(filePath, 0, &familyBuf, 512, &styleBuf, 512, &flags, &weight);
+			for (int32 faceIndex = 0; faceIndex < faceCount; faceIndex++)
+				AddFontFaceInfo(faceInfos, filePath, faceIndex, null);
+		}
+
+		static void ScanFontDirectory(List<FontFaceInfo> faceInfos, StringView dirPath, int32 depth)
+		{
+			if (depth > 8)
+				return;
+
+			for (var entry in Directory.Enumerate(dirPath))
+			{
+				if (entry.IsDirectory)
+				{
+					let subDir = scope String(dirPath);
+					subDir.Append("/");
+					entry.GetFileName(subDir);
+					ScanFontDirectory(faceInfos, subDir, depth + 1);
+				}
+				else
+				{
+					let fileName = scope String();
+					entry.GetFileName(fileName);
+					if ((fileName.EndsWith(".ttf", .OrdinalIgnoreCase)) ||
+						(fileName.EndsWith(".ttc", .OrdinalIgnoreCase)) ||
+						(fileName.EndsWith(".otf", .OrdinalIgnoreCase)) ||
+						(fileName.EndsWith(".otc", .OrdinalIgnoreCase)))
+					{
+						let filePath = scope String(dirPath);
+						filePath.Append("/");
+						filePath.Append(fileName);
+						AddFontFile(faceInfos, filePath);
+					}
+				}
+			}
+		}
+
+		// Used when fontconfig isn't installed, so font names still resolve by scanning the
+		// standard system and per-user font directories.
+		static void ScanFontDirectories(List<FontFaceInfo> faceInfos)
+		{
+			ScanFontDirectory(faceInfos, "/usr/share/fonts", 0);
+			ScanFontDirectory(faceInfos, "/usr/local/share/fonts", 0);
+
+			String homeDir = scope String();
+			if (Environment.GetEnvironmentVariable("HOME", homeDir) case .Ok)
+			{
+				let userFonts = scope String(homeDir);
+				userFonts.Append("/.fonts");
+				ScanFontDirectory(faceInfos, userFonts, 0);
+
+				let userDataFonts = scope String(homeDir);
+				userDataFonts.Append("/.local/share/fonts");
+				ScanFontDirectory(faceInfos, userDataFonts, 0);
+			}
+		}
+#endif
 
 		static void BuildFontNameCache()
 		{
@@ -587,55 +783,56 @@ namespace Beefy.gfx
 				}
 			}
 #elif BF_PLATFORM_LINUX
-				if (!IsFontconfigAvailable)
-					return;
-
-				if (FcInit() == 0)
-					return;
-
-				defer FcFini();
-
-				let pattern = FcPatternCreate();
-				defer FcPatternDestroy(pattern);
-				let objectset = FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_WEIGHT, FC_SLANT, FC_FILE, FC_INDEX, null);
-				defer FcObjectSetDestroy(objectset);
-
-				let fontSet = FcFontList(null, pattern, objectset);
-				if (fontSet == null)
-					return;
-				defer FcFontSetDestroy(fontSet);
-
-				for (let i < fontSet.nfont)
+				// fontconfig is the Linux equivalent of the Windows font registry. As with the
+				// registry scan above, read each face through FreeType so the cache holds the
+				// font's real family/style names instead of the OS's display names.
+				if (IsFontconfigAvailable && (FcInit() != 0))
 				{
-					let font = fontSet.fonts[i];
+					defer FcFini();
 
-					char8* pFile = null;
-					if (FcPatternGetString(font, FC_FILE, 0, &pFile) != .Match)
-						continue;
+					let pattern = FcPatternCreate();
+					if (pattern != null)
+					{
+						defer FcPatternDestroy(pattern);
 
-					char8* pFamily = null;
-					if (FcPatternGetString(font, FC_FAMILY, 0, &pFamily) != .Match)
-						continue;
+						let objectset = FcObjectSetBuild(FC_FILE, FC_INDEX, FC_FAMILY, null);
+						if (objectset != null)
+						{
+							defer FcObjectSetDestroy(objectset);
 
-					char8* pStyle = null;
-					FcPatternGetString(font, FC_STYLE, 0, &pStyle);
-					c_int weight = 0;
-					bool hasWeight = FcPatternGetInteger(font, FC_WEIGHT, 0, &weight) == .Match;
-					c_int slant = 0;
-					bool hasSlant = FcPatternGetInteger(font, FC_SLANT, 0, &slant) == .Match;
-					c_int index = 0;
-					FcPatternGetInteger(font, FC_INDEX, 0, &index);
+							let fontSet = FcFontList(null, pattern, objectset);
+							if (fontSet != null)
+							{
+								defer FcFontSetDestroy(fontSet);
 
-					FontFaceInfo info = new FontFaceInfo();
-					info.mFamily = new String(StringView(pFamily));
-					info.mStyle = (pStyle != null) ? new String(StringView(pStyle)) : new String();
-					info.mPath = new String(StringView(pFile));
-					if (index > 0)
-						info.mPath.AppendF("@{}", index);
-					// fontconfig weights: 80 = regular, 200 = bold; slant 0 = roman.
-					info.mRegular = hasWeight && hasSlant && (weight == 80) && (slant == 0);
-					faceInfos.Add(info);
+								for (let i < fontSet.nfont)
+								{
+									let font = fontSet.fonts[i];
+
+									char8* pFile = null;
+									if (FcPatternGetString(font, FC_FILE, 0, &pFile) != .Match)
+										continue;
+									if (pFile == null)
+										continue;
+
+									char8* pFamily = null;
+									FcPatternGetString(font, FC_FAMILY, 0, &pFamily);
+									StringView displayName = default;
+									if (pFamily != null)
+										displayName = StringView(pFamily);
+
+									c_int index = 0;
+									FcPatternGetInteger(font, FC_INDEX, 0, &index);
+									AddFontFaceInfo(faceInfos, StringView(pFile), (int32)index, displayName);
+								}
+							}
+						}
+					}
 				}
+
+				// Fontconfig may be missing entirely (or have no usable fonts configured).
+				if (faceInfos.Count == 0)
+					ScanFontDirectories(faceInfos);
 #endif
 
 				PopulateFontNameMap(faceInfos);
@@ -852,6 +1049,11 @@ namespace Beefy.gfx
 						path.Append(lastPath);
 						return;
 					}
+
+#if BF_PLATFORM_LINUX
+					if (TryResolveFontConfigFont(fontName, path))
+						return;
+#endif
 				}
 			}
 		}
