@@ -1735,7 +1735,7 @@ namespace IDE.ui
 	                    var charData = data.mText[checkIdx];
 						if (inInterpolatedExpr)
 						{
-							if ((SourceElementType)charData.mDisplayTypeId == .Normal)
+							if (SourceEditWidgetContent.IsNormalElement((SourceElementType)charData.mDisplayTypeId))
 							{
 								if (charData.mChar == '{')
 								{
@@ -1750,7 +1750,7 @@ namespace IDE.ui
 							}
 
 						}
-	                    else if ((SourceElementType)charData.mDisplayTypeId == .Normal)
+	                    else if (SourceEditWidgetContent.IsNormalElement((SourceElementType)charData.mDisplayTypeId))
 	                    {
 							if (charData.mChar == '{')
 							{

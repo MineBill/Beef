@@ -378,6 +378,12 @@ namespace IDE
 			public Color mRefType = 0xFF66A0EF;
 			public Color mInterface = 0xFF9A9EEB;
 			public Color mNamespace = 0xFF7BEEB7;
+			public Color mOperator = 0xFFFFFFFF;
+			public Color mPunctuation = 0xFFFFFFFF;
+			public Color mProperty = 0xFFFFFFFF;
+			public Color mConstructor = 0xFFA6E22A;
+			public Color mDestructor = 0xFFA6E22A;
+			public Color mEnumCase = 0xFFFFFFFF;
 			public Color mDisassemblyText = 0xFFB0B0B0;
 			public Color mDisassemblyFileName = 0XFFFF0000;
 			public Color mError = 0xFFFF0000;
@@ -460,6 +466,18 @@ namespace IDE
 				GetColor("Static", ref mStatic);
 				mMethod = mMember;
 				GetColor("Method", ref mMethod);
+				mProperty = mMember;
+				GetColor("Property", ref mProperty);
+				mEnumCase = mMember;
+				GetColor("EnumCase", ref mEnumCase);
+				mConstructor = mMethod;
+				GetColor("Constructor", ref mConstructor);
+				mDestructor = mMethod;
+				GetColor("Destructor", ref mDestructor);
+				mOperator = mCode;
+				GetColor("Operator", ref mOperator);
+				mPunctuation = mCode;
+				GetColor("Punctuation", ref mPunctuation);
 				GetColor("Comment", ref mComment);
 				if (sd.Contains("Type"))
 				{
@@ -515,6 +533,12 @@ namespace IDE
 				SourceEditWidgetContent.sTextColors[(.)SourceElementType.RefType] = mRefType;
 				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Interface] = mInterface;
 				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Namespace] = mNamespace;
+				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Operator] = mOperator;
+				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Punctuation] = mPunctuation;
+				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Property] = mProperty;
+				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Constructor] = mConstructor;
+				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Destructor] = mDestructor;
+				SourceEditWidgetContent.sTextColors[(.)SourceElementType.EnumCase] = mEnumCase;
 				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Disassembly_Text] = mDisassemblyText;
 				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Disassembly_FileName] = mDisassemblyFileName;
 				SourceEditWidgetContent.sTextColors[(.)SourceElementType.Error] = mError;

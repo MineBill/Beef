@@ -4,6 +4,16 @@
 
 USING_NS_BF;
 
+static bool IsOperatorToken(BfToken token)
+{
+	return (token >= BfToken_AssignEquals) && (token <= BfToken_NullCoalsceEquals);
+}
+
+static bool IsPunctuationToken(BfToken token)
+{
+	return (token >= BfToken_LBrace) && (token <= BfToken_FatArrow);
+}
+
 BfSourceClassifier::BfSourceClassifier(BfParser* bfParser, CharData* charData)
 {
 	mParser = bfParser;
@@ -160,7 +170,10 @@ void BfSourceClassifier::Visit(BfFieldDeclaration* fieldDecl)
 	VisitChild(fieldDecl->mReadOnlySpecifier);
 	VisitChild(fieldDecl->mTypeRef);
 	VisitChild(fieldDecl->mNameNode);
-	SetElementType(fieldDecl->mNameNode, fieldDecl->mStaticSpecifier != NULL ? BfSourceElementType_Static : BfSourceElementType_Member);
+	if (fieldDecl->IsA<BfEnumEntryDeclaration>())
+		SetElementType(fieldDecl->mNameNode, BfSourceElementType_EnumCase);
+	else
+		SetElementType(fieldDecl->mNameNode, fieldDecl->mStaticSpecifier != NULL ? BfSourceElementType_Static : BfSourceElementType_Member);
 }
 
 void BfSourceClassifier::Visit(BfFieldDtorDeclaration* fieldDtorDecl)
@@ -170,7 +183,7 @@ void BfSourceClassifier::Visit(BfFieldDtorDeclaration* fieldDtorDecl)
 	BfElementVisitor::Visit(fieldDtorDecl);
 
 	if (fieldDtorDecl->mTildeToken != NULL)
-		SetElementType(fieldDtorDecl->mTildeToken, BfSourceElementType_Method);
+		SetElementType(fieldDtorDecl->mTildeToken, BfSourceElementType_Destructor);
 }
 
 void BfSourceClassifier::Visit(BfPreprocesorIgnoredSectionNode* preprocesorIgnoredSection)
@@ -479,8 +492,13 @@ void BfSourceClassifier::Visit(BfTokenNode* tokenNode)
 
 	Visit(tokenNode->ToBase());
 
-	if (BfTokenIsKeyword(tokenNode->GetToken()))
+	auto token = tokenNode->GetToken();
+	if (BfTokenIsKeyword(token))
 		SetElementType(tokenNode, BfSourceElementType_Keyword);
+	else if (IsOperatorToken(token))
+		SetElementType(tokenNode, BfSourceElementType_Operator);
+	else if (IsPunctuationToken(token))
+		SetElementType(tokenNode, BfSourceElementType_Punctuation);
 	else
 		SetElementType(tokenNode, BfSourceElementType_Normal);
 }
@@ -592,7 +610,7 @@ void BfSourceClassifier::Visit(BfConstructorDeclaration* ctorDeclaration)
 	auto identifier = ctorDeclaration->mThisToken;
 	if (identifier == NULL)
 		return;
-	SetElementType(identifier, BfSourceElementType_Method);
+	SetElementType(identifier, BfSourceElementType_Constructor);
 }
 
 void BfSourceClassifier::Visit(BfDestructorDeclaration* dtorDeclaration)
@@ -605,12 +623,12 @@ void BfSourceClassifier::Visit(BfDestructorDeclaration* dtorDeclaration)
 	auto identifier = dtorDeclaration->mThisToken;
 	if (identifier == NULL)
 		return;
-	SetElementType(identifier, BfSourceElementType_Method);
+	SetElementType(identifier, BfSourceElementType_Destructor);
 
 	identifier = dtorDeclaration->mTildeToken;
 	if (identifier == NULL)
 		return;
-	SetElementType(identifier, BfSourceElementType_Method);
+	SetElementType(identifier, BfSourceElementType_Destructor);
 }
 
 void BfSourceClassifier::Visit(BfMethodDeclaration* methodDeclaration)
@@ -674,7 +692,7 @@ void BfSourceClassifier::Visit(BfPropertyDeclaration* propertyDeclaration)
 
 	BfElementVisitor::Visit(propertyDeclaration);
 
-	SetElementType(propertyDeclaration->mNameNode, propertyDeclaration->mStaticSpecifier != NULL ? BfSourceElementType_Static : BfSourceElementType_Member);
+	SetElementType(propertyDeclaration->mNameNode, propertyDeclaration->mStaticSpecifier != NULL ? BfSourceElementType_Static : BfSourceElementType_Property);
 
 	if (auto expr = BfNodeDynCast<BfPropertyBodyExpression>(propertyDeclaration->mDefinitionBlock))
 		return;

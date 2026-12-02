@@ -31,7 +31,13 @@ namespace IDE.Compiler
 		GenericParam,
 		RefType,
 		Interface,
-		Namespace
+		Namespace,
+		Operator,
+		Punctuation,
+		Property,
+		Constructor,
+		Destructor,
+		EnumCase
     }
 
     public enum ResolveType

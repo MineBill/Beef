@@ -138,6 +138,15 @@ namespace IDE.ui
 
     public class SourceEditWidgetContent : DarkEditWidgetContent
     {
+		// Operators and punctuation are syntactically structural characters. The
+		// editor's indentation and brace-matching logic historically treated them
+		// as "Normal", so keep that behavior while still allowing them to be
+		// colored separately.
+		public static bool IsNormalElement(SourceElementType elementType)
+		{
+			return (elementType == .Normal) || (elementType == .Operator) || (elementType == .Punctuation);
+		}
+
 		public class CollapseSummary : DarkEditWidgetContent.Embed
 		{
 			public SourceEditWidgetContent mEditWidgetContent;
@@ -801,6 +810,12 @@ namespace IDE.ui
                 0xFF66A0EF, // RefType
 				0xFF9A9EEB, // Interface
                 0xFF7BEEB7, // Namespace
+                0xFFFFFFFF, // Operator
+                0xFFFFFFFF, // Punctuation
+                0xFFFFFFFF, // Property
+                0xFFA6E22A, // Constructor
+                0xFFA6E22A, // Destructor
+                0xFFFFFFFF, // EnumCase
 
                 0xFFB0B0B0, // Disassembly_Text
                 0XFFFF0000, // Disassembly_FileName
@@ -1198,7 +1213,9 @@ namespace IDE.ui
 			{
 			    char8 c = text[i];
 				if ((curTypeNum != (uint8)BfSourceElementType.Normal) &&
-				    (curTypeNum != (uint8)BfSourceElementType.Comment))
+				    (curTypeNum != (uint8)BfSourceElementType.Comment) &&
+				    (curTypeNum != (uint8)BfSourceElementType.Operator) &&
+				    (curTypeNum != (uint8)BfSourceElementType.Punctuation))
 				{
 					if ((!c.IsLetterOrDigit) && (c != '_'))
 						curTypeNum = (uint8)BfSourceElementType.Normal;
@@ -1361,7 +1378,7 @@ namespace IDE.ui
 						blockOpenSpaceCount = 0;
 					}
 				}
-				else if (elementType == SourceElementType.Normal)
+				else if (IsNormalElement(elementType))
 				{
 					switch (c)
 					{
@@ -1396,7 +1413,7 @@ namespace IDE.ui
 			{
 				char8 c = mData.mText[checkIdx].mChar;
 				var elementType = (SourceElementType)mData.mText[checkIdx].mDisplayTypeId;
-				if (elementType == SourceElementType.Normal)
+				if (IsNormalElement(elementType))
 				{
 					if (c == '}')
 					{
@@ -1522,7 +1539,7 @@ namespace IDE.ui
 				char8 c = mData.mText[checkIdx].mChar;
 				var elementType = (SourceElementType)mData.mText[checkIdx].mDisplayTypeId;
 				bool isWhitespace = c.IsWhiteSpace;
-				if (isWhitespace)
+				if ((isWhitespace) || (elementType == .Operator) || (elementType == .Punctuation))
 					elementType = .Normal;
 				if ((c == ':') && (elementType == .Method))
 					elementType = .Normal;
@@ -2255,7 +2272,7 @@ namespace IDE.ui
 				let c = mData.mText[pos].mChar;
 				let displayType = (SourceElementType)mData.mText[pos].mDisplayTypeId;
 
-				if (displayType == .Normal)
+				if (IsNormalElement(displayType))
 				{
 					if (c == '{')
 					{
@@ -2288,7 +2305,7 @@ namespace IDE.ui
 				let c = mData.mText[pos].mChar;
 				let displayType = (SourceElementType)mData.mText[pos].mDisplayTypeId;
 
-				if (displayType == .Normal)
+				if (IsNormalElement(displayType))
 				{
 					if (c == '}')
 					{
@@ -3254,7 +3271,7 @@ namespace IDE.ui
 						continue;
 				}
 
-				if (displayType == .Normal)
+				if (IsNormalElement(displayType))
 				{
 					if (checkC == '(')
 					{
@@ -3270,7 +3287,7 @@ namespace IDE.ui
 				if ((displayType == .Method) || (displayType == .Type) || (displayType == .RefType) || (displayType == .Interface))
 					hadOuterDeclaration = true;
 
-				if ((displayType == .Normal) &&
+				if ((IsNormalElement(displayType)) &&
 					((checkC == '{') || (checkC == '}') || (checkC == ';')))
 				{
 					if (checkC == '{')
@@ -4022,7 +4039,7 @@ namespace IDE.ui
 
                 mData.mUndoManager.Add(undoBatchStart.mBatchEnd);
 
-				if ((prevElementType == .Normal) &&
+				if ((IsNormalElement(prevElementType)) &&
 					((prevChar == '.') || (prevChar == '(')))
 				{
 					// Leave it be
@@ -4107,7 +4124,13 @@ namespace IDE.ui
 
 						if (!ignore)
 						{
-	                        if ((mData.mText[checkPos].mDisplayTypeId == (int32)wantElementType) &&
+							bool typeMatches;
+							if (wantElementType == .Normal)
+								typeMatches = IsNormalElement((SourceElementType)mData.mText[checkPos].mDisplayTypeId);
+							else
+								typeMatches = (mData.mText[checkPos].mDisplayTypeId == (int32)wantElementType);
+
+	                        if ((typeMatches) &&
 	                            ((keyChar == '"') || (keyChar == '\'') || (keyChar == ')') || (keyChar == ']') || (keyChar == '>') || (keyChar == '}')) &&
 								(IsCurrentPairClosing(cursorTextPos, true)))
 	                        {

@@ -33,6 +33,17 @@
 USING_NS_BF;
 using namespace llvm;
 
+static BfSourceElementType GetFieldElementType(BfFieldDef* fieldDef)
+{
+	if (fieldDef == NULL)
+		return BfSourceElementType_Member;
+	if (fieldDef->IsEnumCaseEntry())
+		return BfSourceElementType_EnumCase;
+	if (fieldDef->IsNonConstStatic())
+		return BfSourceElementType_Static;
+	return BfSourceElementType_Member;
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 DeferredTupleAssignData::~DeferredTupleAssignData()
@@ -4986,7 +4997,7 @@ BfTypedValue BfExprEvaluator::LookupIdentifier(BfAstNode* refNode, const StringI
 				result = LookupField(identifierNode, thisValue, findName, BfLookupFieldFlag_None, &fieldDef);
 				if ((result) || (mPropDef != NULL))
 				{
-					mModule->SetHighestElementType(identifierNode, fieldDef != NULL && fieldDef->IsNonConstStatic() ? BfSourceElementType_Static : BfSourceElementType_Member);
+					mModule->SetHighestElementType(identifierNode, GetFieldElementType(fieldDef));
 					return result;
 				}
 			}
@@ -5001,7 +5012,7 @@ BfTypedValue BfExprEvaluator::LookupIdentifier(BfAstNode* refNode, const StringI
 				result = LookupField(identifierNode, thisValue, findName, BfLookupFieldFlag_None, &fieldDef);
 				if ((result) || (mPropDef != NULL))
 				{
-					mModule->SetHighestElementType(identifierNode, fieldDef != NULL && fieldDef->IsNonConstStatic() ? BfSourceElementType_Static : BfSourceElementType_Member);
+					mModule->SetHighestElementType(identifierNode, GetFieldElementType(fieldDef));
 					return result;
 				}
 			}
@@ -5009,7 +5020,7 @@ BfTypedValue BfExprEvaluator::LookupIdentifier(BfAstNode* refNode, const StringI
 	}
 	else
 	{
-		mModule->SetHighestElementType(identifierNode, fieldDef != NULL && fieldDef->IsNonConstStatic() ? BfSourceElementType_Static : BfSourceElementType_Member);
+		mModule->SetHighestElementType(identifierNode, GetFieldElementType(fieldDef));
 	}
 
 	if ((!result) && (identifierNode != NULL))
@@ -5217,7 +5228,7 @@ BfTypedValue BfExprEvaluator::LoadProperty(BfAstNode* targetSrc, BfTypedValue ta
 	}
 
 	if ((flags & BfLookupFieldFlag_IsAnonymous) == 0)
-		mModule->SetElementType(targetSrc, BfSourceElementType_Method);
+		mModule->SetElementType(targetSrc, prop->mIsStatic ? BfSourceElementType_Static : BfSourceElementType_Property);
 
 	if ((!prop->mIsStatic) && ((flags & BfLookupFieldFlag_IsImplicitThis) != 0))
 		mModule->MarkUsingThis();
@@ -16308,7 +16319,7 @@ void BfExprEvaluator::CreateObject(BfObjectCreateExpression* objCreateExpr, BfAs
 
 	if ((objCreateExpr != NULL) && (objCreateExpr->mCtorExplicit != NULL) && (objCreateExpr->mCtorExplicit->mThisToken != NULL))
 	{
-		mModule->SetElementType(objCreateExpr->mCtorExplicit->mThisToken, BfSourceElementType_Method);
+		mModule->SetElementType(objCreateExpr->mCtorExplicit->mThisToken, BfSourceElementType_Constructor);
 	}
 
 	if (isScopeAlloc)
@@ -21502,7 +21513,7 @@ BfTypedValue BfExprEvaluator::PerformAssignment_CheckOp(BfAssignmentExpression* 
 				BF_ASSERT(rightValue);
 			}
 
-			mModule->SetElementType(assignExpr->mOpToken, BfSourceElementType_Method);
+			mModule->SetElementType(assignExpr->mOpToken, BfSourceElementType_Operator);
 			auto autoComplete = GetAutoComplete();
 			if ((autoComplete != NULL) && (autoComplete->IsAutocompleteNode(assignExpr->mOpToken)))
 			{
@@ -23740,7 +23751,7 @@ BfTypedValue BfExprEvaluator::PerformUnaryOperation_TryOperator(const BfTypedVal
 	}
 
 	if ((!baseClassWalker.mMayBeFromInterface) && (opToken != NULL))
-		mModule->SetElementType(opToken, BfSourceElementType_Method);
+		mModule->SetElementType(opToken, BfSourceElementType_Operator);
 
 	auto methodDef = methodMatcher.mBestMethodDef;
 	auto autoComplete = GetAutoComplete();
@@ -25676,7 +25687,7 @@ void BfExprEvaluator::PerformBinaryOperation(BfAstNode* leftExpression, BfAstNod
 					if (opToken != NULL)
 					{
 						if ((opToken->IsA<BfTokenNode>()) && (!noClassify) && (!baseClassWalker.mMayBeFromInterface))
-							mModule->SetElementType(opToken, BfSourceElementType_Method);
+							mModule->SetElementType(opToken, BfSourceElementType_Operator);
 					}
 					if ((flags & BfBinOpFlag_IsConstraintCheck) != 0)
 					{
@@ -26196,7 +26207,7 @@ void BfExprEvaluator::PerformBinaryOperation(BfAstNode* leftExpression, BfAstNod
 		if (moduleMethodInstance)
 		{
 			if ((opToken != NULL) && (!noClassify))
-				mModule->SetElementType(opToken, BfSourceElementType_Method);
+				mModule->SetElementType(opToken, BfSourceElementType_Operator);
 
 			SizedArray<BfResolvedArg, 4> argValues;
 			BfResolvedArg resolvedArg;

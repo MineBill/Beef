@@ -40,6 +40,12 @@ namespace IDE.ui
         RefType,
 		Interface,
         Namespace,
+		Operator,
+		Punctuation,
+		Property,
+		Constructor,
+		Destructor,
+		EnumCase,
 
         Disassembly_Text,
         Disassembly_FileName,
@@ -2446,7 +2452,7 @@ namespace IDE.ui
 
         int32 GetBraceNum(EditWidgetContent.CharData c)
         {
-            if (c.mDisplayTypeId != 0)
+            if (!SourceEditWidgetContent.IsNormalElement((SourceElementType)c.mDisplayTypeId))
                 return 0;
             switch ((char8)c.mChar)
             {
@@ -2507,7 +2513,7 @@ namespace IDE.ui
                         }
                     }
 
-                    if (textData[searchIdx].mDisplayTypeId != 0)
+                    if (!SourceEditWidgetContent.IsNormalElement((SourceElementType)textData[searchIdx].mDisplayTypeId))
                         checkBraceNum = 0;
                     if ((checkBraceNum == braceNum) || (checkBraceNum == bracePairNum))
                     {

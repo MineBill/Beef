@@ -25,7 +25,13 @@ enum BfSourceElementType
 	BfSourceElementType_GenericParam,
 	BfSourceElementType_RefType,
 	BfSourceElementType_Interface,
-	BfSourceElementType_Namespace
+	BfSourceElementType_Namespace,
+	BfSourceElementType_Operator,
+	BfSourceElementType_Punctuation,
+	BfSourceElementType_Property,
+	BfSourceElementType_Constructor,
+	BfSourceElementType_Destructor,
+	BfSourceElementType_EnumCase
 };
 
 enum BfSourceElementFlags
