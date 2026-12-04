@@ -241,6 +241,23 @@ namespace Beefy.theme.dark
 			return lineSpacing / 2.0f - baseLineSpacing / 2.0f;
 		}
 
+		// Returns a local offset that, added to the current matrix, lands on a whole device pixel.
+		// Only text drawn through an unscaled/unrotated matrix is snapped; scaled content keeps its
+		// fractional position (a snapped local coordinate would still land mid-pixel once scaled).
+		public float SnapTextX(Graphics g, float x)
+		{
+			if ((g.mMatrix.a != 1.0f) || (g.mMatrix.b != 0.0f) || (g.mMatrix.c != 0.0f) || (g.mMatrix.d != 1.0f))
+				return x;
+			return Math.Floor(g.mMatrix.tx + x + 0.5f) - g.mMatrix.tx;
+		}
+
+		public float SnapTextY(Graphics g, float y)
+		{
+			if ((g.mMatrix.a != 1.0f) || (g.mMatrix.b != 0.0f) || (g.mMatrix.c != 0.0f) || (g.mMatrix.d != 1.0f))
+				return y;
+			return Math.Floor(g.mMatrix.ty + y + 0.5f) - g.mMatrix.ty;
+		}
+
 		public int FindUncollapsedLine(int line)
 		{
 			var line;
@@ -561,7 +578,10 @@ namespace Beefy.theme.dark
 			if (mHeight < lineSpacing)
 				offsetY = (mHeight - lineSpacing) * 0.75f;
 
-            g.PushTranslate(mTextInsets.mLeft, offsetY);
+			// Snap the text block origin to whole device pixels: glyphs, carets and selection rects are all
+			// positioned relative to this. Fractional insets (eg 2.5px at 125% DPI) would otherwise hang
+			// every glyph and rectangle on a half pixel.
+            g.PushTranslate(SnapTextX(g, mTextInsets.mLeft), SnapTextY(g, offsetY));
 
             int selStartLine = -1;
             int selStartCharIdx = -1;
@@ -593,6 +613,13 @@ namespace Beefy.theme.dark
 
 			void DrawCursor(float x, float y, int32 textPos, bool isSecondary = false, bool skipCaret = false, bool skipHilite = false)
 			{
+				// Caret and block-cursor edges are rectangles: whole-pixel coordinates keep them from
+				// blending across two pixels. The glyph origins are snapped the same way in Font.Draw.
+				float cursorX = Math.Floor(x + 0.5f);
+				float snappedCursorY = Math.Floor(y + textYOffset + 0.5f);
+				float caretWidth = Math.Max(1.0f, Math.Floor(GS!(2) + 0.5f));
+				float cursorCharWidth = (mCharWidth > 0) ? Math.Max(1.0f, Math.Floor(mCharWidth + 0.5f)) : caretWidth;
+
 				if ((!skipHilite) && (mHiliteCurrentLine) && (selStartIdx == selEndIdx))
 				{
 					float thickness = Math.Ceiling(2 * (Math.Floor(fontLineSpacing) / 18));
@@ -603,9 +630,10 @@ namespace Beefy.theme.dark
 					float hiliteX = (int)mEditWidget.mHorzPos.v; // If we don't round to int we get jitter while scrolling.
 					// Center the frame on the text line rather than hanging its border below it. The caret is
 					// centered in the line, and when the line-height scale is below 1 it can be taller than the
-					// line box, so grow to cover whichever is taller.
-					float lineCenterY = y + textYOffset + fontLineSpacing * 0.5f;
-					float hiliteHeight = Math.Max(lineSpacing, fontLineSpacing) + thickness;
+					// line box, so grow to cover whichever is taller. Snap the frame to the pixel grid so its
+					// border doesn't blend across two rows.
+					float lineCenterY = Math.Floor(y + textYOffset + fontLineSpacing * 0.5f + 0.5f);
+					float hiliteHeight = Math.Floor(Math.Max(lineSpacing, fontLineSpacing) + thickness + 0.5f);
 					using (g.PushColor(DarkTheme.COLOR_CURRENT_LINE_HILITE))
 						g.OutlineRect(hiliteX, lineCenterY - hiliteHeight * 0.5f, totalLineWidth, hiliteHeight, thickness);
 				}
@@ -637,24 +665,23 @@ namespace Beefy.theme.dark
 			        if (mCharWidth <= 2)
 			        {
 			            using (g.PushColor(Color.Mult(cursorColor, Color.Get(brightness * 0.75f))))
-			                g.FillRect(x, y + textYOffset, GS!(2), fontLineSpacing);
+			                g.FillRect(cursorX, snappedCursorY, caretWidth, fontLineSpacing);
 			        }
 			        else
 			        {
 			            using (g.PushColor(Color.Mult(cursorColor, Color.Get(brightness * 0.30f))))
-			                g.FillRect(x, y + textYOffset, mCharWidth, fontLineSpacing);
+			                g.FillRect(cursorX, snappedCursorY, cursorCharWidth, fontLineSpacing);
 			        }
 			    }
 			    else if (mBlockCursor)
 			    {
-					float cursorY = y + textYOffset;
-					float cursorWidth = (mCharWidth > 0) ? mCharWidth : Math.Max(1.0f, mFont.GetWidth(' '));
+					float cursorWidth = cursorCharWidth;
 
 					if (dimCursor)
 						cursorColor.A = (.)(cursorColor.A * 0.5f);
 
 					using (g.PushColor(Color.Mult(cursorColor, Color.Get(brightness))))
-						g.FillRect(x, cursorY, cursorWidth, fontLineSpacing);
+						g.FillRect(cursorX, snappedCursorY, cursorWidth, fontLineSpacing);
 
 					// Redraw the character under the block in the background color so it stays readable.
 					//  The background-color redraw fades along with the block.
@@ -678,21 +705,19 @@ namespace Beefy.theme.dark
 							ExtractString(textPos, charLen, charStr);
 
 							using (g.PushColor(Color.Mult(DarkTheme.COLOR_BKG, Color.Get(brightness))))
-								DoDrawText(g, charStr, x, cursorY);
+								DoDrawText(g, charStr, cursorX, snappedCursorY);
 						}
 					}
 			    }
 			    else
 			    {
-					float cursorY = y + textYOffset;
 					float cursorHeight = fontLineSpacing;
-					float cursorWidth = Math.Max(1.0f, GS!(2));
 
 					if (dimCursor)
 						cursorColor.A = (.)(cursorColor.A * 0.5f);
 
 					using (g.PushColor(Color.Mult(cursorColor, Color.Get(brightness))))
-			            g.FillRect(x, cursorY, cursorWidth, cursorHeight);
+			            g.FillRect(cursorX, snappedCursorY, caretWidth, cursorHeight);
 			    }
 			    drewCursor = true;
 			}
@@ -781,8 +806,14 @@ namespace Beefy.theme.dark
                         if (lineIdx != selEndLine)
                             selEndX += mFont.GetWidth((char32)' ');
 
+                        // Selection is a rectangle: align its edges to the same device-pixel grid the
+                        // glyphs snap to, otherwise every edge paints two blended columns/rows.
+                        selStartX = Math.Floor(selStartX + 0.5f);
+                        selEndX = Math.Floor(selEndX + 0.5f);
+                        float selWidth = Math.Max(0.0f, selEndX - selStartX);
+
                         using (g.PushColor(GetSelectionColor(flags)))
-                            g.FillRect(selStartX, curY, selEndX - selStartX, lineSpacing);
+                            g.FillRect(selStartX, curY, selWidth, lineSpacing);
                     }
 
                     float nextX = curX;
@@ -871,13 +902,24 @@ namespace Beefy.theme.dark
 			{
 				void DrawSelection(int line, int startColumn, int endColumn)
 				{
-					float x = startColumn * mCharWidth;
+					float startX = startColumn * mCharWidth;
+					float endX = endColumn * mCharWidth;
+					if (endX < startX)
+					{
+						float swapX = startX;
+						startX = endX;
+						endX = swapX;
+					}
+					// Match the pixel grid used for glyphs and the primary selection.
+					startX = Math.Floor(startX + 0.5f);
+					endX = Math.Floor(endX + 0.5f);
+
 					float y = mLineCoords[line];
-					float width = Math.Abs(startColumn - endColumn) * mCharWidth;
+					float width = Math.Max(0.0f, endX - startX);
 					float height = mLineCoords[line + 1] - y;
 
 					using (g.PushColor(mHiliteColor))
-						g.FillRect(x, y, width, height);
+						g.FillRect(startX, y, width, height);
 				}
 
 				void DrawSelection()

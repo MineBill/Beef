@@ -190,7 +190,9 @@ namespace Beefy.gfx
 			public int32 mHeight;
 			public int32 mXOffset;
 			public int32 mYOffset;
-			public int32 mXAdvance;
+			// Fractional: FreeType's unhinted advance. Layout uses this so letter spacing stays even at
+			// non-integer sizes, while drawing snaps each glyph origin to a whole device pixel.
+			public float mXAdvance;
 		}
 
         public class CharData
@@ -207,7 +209,9 @@ namespace Beefy.gfx
             public int32 mHeight;
             public int32 mXOffset;
             public int32 mYOffset;
-            public int32 mXAdvance;
+            // Unhinted fractional advance. Measurements (GetWidth, wrapping, caret positions) accumulate
+            // this; the draw path snaps each glyph origin so the raster stays pixel-crisp.
+            public float mXAdvance;
 			// Bitmap bearings for the subpixel image. LCD rasterization adds ~1px of filter margin per side
 			// and shifts the bitmap's left bearing to match, so the subpixel image must be positioned with
 			// these rather than mXOffset/mYOffset (the advances are identical, so only the ink offset differs).
@@ -1151,7 +1155,9 @@ namespace Beefy.gfx
 									CheckVal(text, "height", ref charData.mHeight);
 									CheckVal(text, "xoffset", ref charData.mXOffset);
 									CheckVal(text, "yoffset", ref charData.mYOffset);
-									CheckVal(text, "xadvance", ref charData.mXAdvance);
+									int32 charXAdvance = 0;
+									if (CheckVal(text, "xadvance", ref charXAdvance))
+										charData.mXAdvance = charXAdvance;
 
 									int32 pageIdx = -1;
 									CheckVal(text, "page", ref pageIdx);
@@ -1563,6 +1569,11 @@ namespace Beefy.gfx
 			// horizontal, so it's only used when the graphics matrix is unscaled and unrotated. Effects
 			// (outlines) render through the grayscale image too.
 			bool useSubpixel = usingTextRenderState && mSubpixel && IsSubpixelMatrix(g.mMatrix);
+			// Hinted glyphs and the LCD (RGB stripe) filter both assume the glyph origin sits on a whole
+			// pixel. Layout keeps fractional advances, but each glyph's accumulated position is snapped
+			// here so text stays crisp and evenly spaced (instead of truncating each advance, which
+			// accumulates error across the line). Scaled/rotated text is left unsnapped.
+			bool snapToPixels = IsSubpixelMatrix(g.mMatrix);
 
 			if (usingTextRenderState)
 				g.PushTextRenderState(useSubpixel);
@@ -1654,6 +1665,14 @@ namespace Beefy.gfx
 				}
 
                 newMatrix.SetMultiplied(drawX, drawY, ref g.mMatrix);
+				// Snap the final device-space origin (not the local one): the matrix can carry a
+				// fractional translation from widget insets or scroll containers, which would otherwise
+				// put every glyph on a half pixel and defeat hinting/LCD.
+				if (snapToPixels)
+				{
+					newMatrix.tx = Math.Floor(newMatrix.tx + 0.5f);
+					newMatrix.ty = Math.Floor(newMatrix.ty + 0.5f);
+				}
 				bool isFullyClipped = false;
 				if (hasClipRect)
 				{

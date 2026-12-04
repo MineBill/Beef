@@ -87,7 +87,9 @@ public:
 		int mHeight;
 		int mXOffset;
 		int mYOffset;
-		int mXAdvance;
+		// Kept fractional: layout positions glyphs with the unhinted advance so letter spacing stays
+		// even at non-integer sizes (eg 125%/150% DPI scaling).
+		float mXAdvance;
 
 	public:
 		Glyph()

@@ -1319,7 +1319,7 @@ namespace IDE.ui
                 if (underlineColor != 0)
                 {
                     using (g.PushColor(underlineColor))
-                        gApp.DrawSquiggle(g, x, y + GetTextOffset(), width);                    
+                        gApp.DrawSquiggle(g, x, Math.Floor(y + GetTextOffset() + 0.5f), width);
                 }
             }
         }
@@ -6475,7 +6475,7 @@ namespace IDE.ui
 			if (mHeight < lineSpacing)
 				offsetY = (mHeight - lineSpacing) * 0.75f;
 
-			using (g.PushTranslate(mTextInsets.mLeft, offsetY))
+			using (g.PushTranslate(SnapTextX(g, mTextInsets.mLeft), SnapTextY(g, offsetY)))
 			{
 				g.SetFont(mFont);
 				using (g.PushColor(DarkTheme.COLOR_TEXT_DISABLED))
@@ -6617,7 +6617,7 @@ namespace IDE.ui
 				}
 			}
 
-            using (g.PushTranslate(mTextInsets.mLeft, mTextInsets.mTop))
+            using (g.PushTranslate(SnapTextX(g, mTextInsets.mLeft), SnapTextY(g, mTextInsets.mTop)))
             {
                 for (var queuedUnderline in mQueuedUnderlines)
                 {

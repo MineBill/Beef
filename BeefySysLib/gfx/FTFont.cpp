@@ -5,6 +5,7 @@
 #include "BFApp.h"
 
 #include "freetype/ftsizes.h"
+#include FT_ADVANCES_H
 
 #include "util/AllocDebug.h"
 
@@ -18,6 +19,16 @@ const int FT_PAGE_HEIGHT = 1024;
 
 static FT_Library gFTLibrary = NULL;
 static FTFontManager gFTFontManager;
+
+// FreeType reports metrics in 26.6 fixed point. Truncating these to whole pixels shifts the baseline
+// and line box up to a pixel away from where the font asks for them, so round to the nearest pixel
+// instead (the 32 is half a pixel in 26.6).
+static int RoundFTMetrics(FT_Pos val)
+{
+	if (val >= 0)
+		return (int)((val + 32) / 64);
+	return -(int)((-val + 32) / 64);
+}
 
 static void EnsureFTLibrary()
 {
@@ -214,10 +225,10 @@ bool FTFont::Load(const StringImpl& fileName, float pointSize)
 	}
 	mFaceSize->mRefCount++;
 
-	mHeight = mFaceSize->mFTSize->metrics.height / 64;
-	mAscent = mFaceSize->mFTSize->metrics.ascender / 64;
-	mDescent = mFaceSize->mFTSize->metrics.descender / 64;
-	mMaxAdvance = mFaceSize->mFTSize->metrics.max_advance / 64;
+	mHeight = RoundFTMetrics(mFaceSize->mFTSize->metrics.height);
+	mAscent = RoundFTMetrics(mFaceSize->mFTSize->metrics.ascender);
+	mDescent = RoundFTMetrics(mFaceSize->mFTSize->metrics.descender);
+	mMaxAdvance = RoundFTMetrics(mFaceSize->mFTSize->metrics.max_advance);
 
 	return true;
 }
@@ -236,6 +247,15 @@ FTFontManager::Glyph* FTFont::AllocGlyph(int charCode, bool allowDefault, int gu
 	int glyph_index = FT_Get_Char_Index(mFace->mFTFace, charCode);
 	if ((glyph_index == 0) && (!allowDefault))
 		return NULL;
+
+	// The rasterized (hinted) glyph's advance is snapped toward whole pixels, which makes text at
+	// fractional sizes uneven and slightly too tight. Ask FreeType for the unhinted advance instead;
+	// positioning accumulates it as a float and the draw path snaps each glyph origin to a pixel.
+	// Do this before rasterizing: on drivers without a fast advance path FT_Get_Advance loads the glyph
+	// into the slot, and the bitmap/bearings read below must come from our own load.
+	FT_Fixed advanceFixed = 0;
+	bool hasUnhintedAdvance = (FT_Get_Advance(mFace->mFTFace, glyph_index, FT_LOAD_NO_HINTING, &advanceFixed) == 0);
+	float xAdvance = hasUnhintedAdvance ? (float)(advanceFixed / 65536.0) : 0;
 
 	auto error = FT_Load_Glyph(mFace->mFTFace, glyph_index, FT_LOAD_NO_BITMAP |
 		(subpixel ? FT_LOAD_TARGET_LCD : FT_LOAD_TARGET_NORMAL));
@@ -301,9 +321,9 @@ FTFontManager::Glyph* FTFont::AllocGlyph(int charCode, bool allowDefault, int gu
 
 	auto ftFace = mFace->mFTFace;
 
-	glyph->mXAdvance = ftFace->glyph->advance.x / 64;
+	glyph->mXAdvance = hasUnhintedAdvance ? xAdvance : (float)(ftFace->glyph->advance.x / 64.0);
 	glyph->mXOffset = ftFace->glyph->bitmap_left;
-	glyph->mYOffset = ftFace->size->metrics.ascender / 64 - ftFace->glyph->bitmap_top;
+	glyph->mYOffset = RoundFTMetrics(ftFace->size->metrics.ascender) - ftFace->glyph->bitmap_top;
 	glyph->mPage = page;
 	glyph->mX = page->mCurX + guard;
 	glyph->mY = page->mCurY + guard;
