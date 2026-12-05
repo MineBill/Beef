@@ -404,7 +404,7 @@ namespace IDE.ui
 			BumpAllocator mAlloc = new BumpAllocator(.Ignore) ~ delete _;
 			public List<EntryWidget> mFullEntryList = new List<EntryWidget>() ~ delete _;
 			public List<EntryWidget> mEntryList = mFullEntryList;
-			public float mItemSpacing = GS!(18);
+			public float mItemSpacing = GS!(20);
 			public int32 mSelectIdx = -1;
 			public float mMaxWidth;
 			public float mDocWidth;
@@ -529,7 +529,7 @@ namespace IDE.ui
 							width = Math.Max(dispWidth, width);
 
 						    using (g.PushColor(DarkTheme.COLOR_MENU_SELECTED))
-						        g.FillRoundedRect(GS!(4), selectedEntry.Y - GS!(2), width, DarkTheme.sUnitSize - GS!(2),
+						        g.FillRoundedRect(GS!(4), selectedEntry.Y - GS!(2), width, DarkTheme.sUnitSize - GS!(0),
 									DarkTheme.SURFACE_RADIUS * DarkTheme.sScale * 0.5f);
 						}
 					}
@@ -539,7 +539,7 @@ namespace IDE.ui
                         var entry = (EntryWidget)mAutoCompleteListWidget.mEntryList[itemIdx];
 
 						float curY = entry.Y;
-                        using (g.PushTranslate(4, curY))
+                        using (g.PushTranslate(2, curY))
 							entry.Draw(g);
                     }
                 }

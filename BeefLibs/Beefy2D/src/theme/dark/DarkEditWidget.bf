@@ -616,7 +616,7 @@ namespace Beefy.theme.dark
 				// Caret and block-cursor edges are rectangles: whole-pixel coordinates keep them from
 				// blending across two pixels. The glyph origins are snapped the same way in Font.Draw.
 				float cursorX = Math.Floor(x + 0.5f);
-				float snappedCursorY = Math.Floor(y + textYOffset + 0.5f);
+				float snappedCursorY = Math.Floor(y  + 0.5f);
 				float caretWidth = Math.Max(1.0f, Math.Floor(GS!(2) + 0.5f));
 				float cursorCharWidth = (mCharWidth > 0) ? Math.Max(1.0f, Math.Floor(mCharWidth + 0.5f)) : caretWidth;
 
@@ -665,12 +665,12 @@ namespace Beefy.theme.dark
 			        if (mCharWidth <= 2)
 			        {
 			            using (g.PushColor(Color.Mult(cursorColor, Color.Get(brightness * 0.75f))))
-			                g.FillRect(cursorX, snappedCursorY, caretWidth, fontLineSpacing);
+			                g.FillRect(cursorX, snappedCursorY, caretWidth, lineSpacing);
 			        }
 			        else
 			        {
 			            using (g.PushColor(Color.Mult(cursorColor, Color.Get(brightness * 0.30f))))
-			                g.FillRect(cursorX, snappedCursorY, cursorCharWidth, fontLineSpacing);
+			                g.FillRect(cursorX, snappedCursorY, cursorCharWidth, lineSpacing);
 			        }
 			    }
 			    else if (mBlockCursor)
@@ -681,7 +681,7 @@ namespace Beefy.theme.dark
 						cursorColor.A = (.)(cursorColor.A * 0.5f);
 
 					using (g.PushColor(Color.Mult(cursorColor, Color.Get(brightness))))
-						g.FillRect(cursorX, snappedCursorY, cursorWidth, fontLineSpacing);
+						g.FillRect(cursorX, snappedCursorY, cursorWidth, lineSpacing);
 
 					// Redraw the character under the block in the background color so it stays readable.
 					//  The background-color redraw fades along with the block.
@@ -711,7 +711,7 @@ namespace Beefy.theme.dark
 			    }
 			    else
 			    {
-					float cursorHeight = fontLineSpacing;
+					float cursorHeight = lineSpacing;
 
 					if (dimCursor)
 						cursorColor.A = (.)(cursorColor.A * 0.5f);
