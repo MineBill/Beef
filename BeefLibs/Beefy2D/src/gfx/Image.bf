@@ -82,6 +82,9 @@ namespace Beefy.gfx
 		static extern void* Gfx_LoadTexture(char8* fileName, int32 flags);
 
 		[CallingConvention(.Stdcall), CLink]
+		static extern void* Gfx_LoadSVGTextureData(uint8* data, int32 dataLen, int32 flags);
+
+		[CallingConvention(.Stdcall), CLink]
 		static extern void* Gfx_LoadTextureDetached(char8* fileName, int32 flags);
 
 		[CallingConvention(.Stdcall), CLink]
@@ -299,6 +302,15 @@ namespace Beefy.gfx
 
             return CreateFromNativeTextureSegment(aNativeTextureSegment);
         }
+
+		// Main thread: rasterizes SVG text held in memory. The data isn't retained.
+		public static Image LoadSVGFromMemory(Span<uint8> svgData, LoadFlags flags = .None)
+		{
+			void* nativeTextureSegment = Gfx_LoadSVGTextureData(svgData.Ptr, (int32)svgData.Length, (int32)flags);
+			if (nativeTextureSegment == null)
+				return null;
+			return CreateFromNativeTextureSegment(nativeTextureSegment);
+		}
 
 		// Safe off the main thread: an image that can't be drawn until Register. Null when the file can't be loaded
 		// this way, which LoadFromFile may still manage.

@@ -7,6 +7,7 @@
 #include "gfx/RenderCmd.h"
 #include "gfx/FTFont.h"
 #include "img/BFIData.h"
+#include "img/SVGData.h"
 #include "util/Vector.h"
 #include "util/PerfTimer.h"
 #include "util/TLSingleton.h"
@@ -838,6 +839,30 @@ BF_EXPORT TextureSegment* BF_CALLTYPE Gfx_CreateTextureDetached(int width, int h
 	imageData->CreateNew(width, height, false);
 	memcpy(imageData->mBits, bits, width * height * sizeof(uint32));
 	Texture* texture = gBFApp->mRenderDevice->CreateTextureDetached(imageData, flags);
+	imageData->Deref();
+	if (texture == NULL)
+		return NULL;
+
+	TextureSegment* aTextureSegment = new TextureSegment();
+	aTextureSegment->InitFromTexture(texture);
+	return aTextureSegment;
+}
+
+// Main thread: rasterizes UTF-8 SVG text into a texture. data is not retained.
+BF_EXPORT TextureSegment* BF_CALLTYPE Gfx_LoadSVGTextureData(uint8* data, int dataLen, int flags)
+{
+	SVGData* imageData = new SVGData();
+	imageData->SetSrcData(data, dataLen);
+	bool success = imageData->ReadData();
+	// The source data belongs to the caller, so don't let ImageData delete it.
+	imageData->mSrcData = NULL;
+	if (!success)
+	{
+		imageData->Deref();
+		return NULL;
+	}
+
+	Texture* texture = gBFApp->mRenderDevice->LoadTexture(imageData, flags);
 	imageData->Deref();
 	if (texture == NULL)
 		return NULL;

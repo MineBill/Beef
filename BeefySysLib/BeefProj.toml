@@ -216,6 +216,14 @@ Path = "img/PVRData.h"
 
 [[ProjectFolder.Items.Items]]
 Type = "Source"
+Path = "img/SVGData.cpp"
+
+[[ProjectFolder.Items.Items]]
+Type = "Source"
+Path = "img/SVGData.h"
+
+[[ProjectFolder.Items.Items]]
+Type = "Source"
 Path = "img/TGAData.cpp"
 
 [[ProjectFolder.Items.Items]]

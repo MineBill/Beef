@@ -122,6 +122,9 @@
     <ClCompile Include="img\PNGData.cpp">
       <Filter>src\img</Filter>
     </ClCompile>
+    <ClCompile Include="img\SVGData.cpp">
+      <Filter>src\img</Filter>
+    </ClCompile>
     <ClCompile Include="img\TGAData.cpp">
       <Filter>src\img</Filter>
     </ClCompile>
@@ -791,6 +794,9 @@
       <Filter>src\img</Filter>
     </ClInclude>
     <ClInclude Include="img\PNGData.h">
+      <Filter>src\img</Filter>
+    </ClInclude>
+    <ClInclude Include="img\SVGData.h">
       <Filter>src\img</Filter>
     </ClInclude>
     <ClInclude Include="img\TGAData.h">

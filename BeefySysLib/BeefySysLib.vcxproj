@@ -470,6 +470,7 @@ copy /y "$(OutDir)$(TargetName).lib" "$(SolutionDir)\BeefLibs\Beefy2D\dist\"</Co
     <ClCompile Include="img\PNGData.cpp" />
     <ClCompile Include="img\PSDReader.cpp" />
     <ClCompile Include="img\PVRData.cpp" />
+    <ClCompile Include="img\SVGData.cpp" />
     <ClCompile Include="img\TGAData.cpp" />
     <ClCompile Include="MemStream.cpp" />
     <ClCompile Include="PerfTests.cpp" />
@@ -2007,6 +2008,7 @@ copy /y "$(OutDir)$(TargetName).lib" "$(SolutionDir)\BeefLibs\Beefy2D\dist\"</Co
     <ClInclude Include="img\PNGData.h" />
     <ClInclude Include="img\PSDReader.h" />
     <ClInclude Include="img\PVRData.h" />
+    <ClInclude Include="img\SVGData.h" />
     <ClInclude Include="img\TGAData.h" />
     <ClInclude Include="MemStream.h" />
     <ClInclude Include="platform\PlatformHelper.h" />

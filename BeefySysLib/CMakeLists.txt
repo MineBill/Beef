@@ -147,6 +147,7 @@ file(GLOB SRC_FILES
     img/PNGData.cpp
     img/PSDReader.cpp
     img/PVRData.cpp
+    img/SVGData.cpp
     img/TGAData.cpp
 
     third_party/freetype/src/autofit/autofit.c

@@ -10,6 +10,7 @@
 #include "img/BMPData.h"
 #include "img/BFIData.h"
 #include "img/JPEGData.h"
+#include "img/SVGData.h"
 #include "util/PerfTimer.h"
 
 #include "util/AllocDebug.h"
@@ -198,6 +199,8 @@ ImageData* RenderDevice::DecodeImage(const StringImpl& fileName, int flags)
 		imageData = new PNGData();
 	else if (ext == ".jpg")
 		imageData = new JPEGData();
+	else if (ext == ".svg")
+		imageData = new SVGData();
 	else if (ext == ".pvr")
 		imageData = new PVRData();
 	else if (ext == ".bmp")
