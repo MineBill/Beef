@@ -4659,13 +4659,14 @@ namespace IDE
 		[IDECommand]
 		public void Cmd_GotoNextItem()
 		{
-			var curOutputPanel = mOutputPanel;
-			if ((mFindResultsPanel != null) && (mFindResultsPanel.mWidgetWindow != null))
+			if ((mFindResultsPanel != null) && (mFindResultsPanel.mWidgetWindow != null) &&
+				(mFindResultsPanel.mLastFocusAppUpdateCnt > mOutputPanel.mLastFocusAppUpdateCnt))
 			{
-				if (mFindResultsPanel.mLastFocusAppUpdateCnt > curOutputPanel.mLastFocusAppUpdateCnt)
-					curOutputPanel = mFindResultsPanel;
+				mFindResultsPanel.GotoNextSourceReference();
+				return;
 			}
-			curOutputPanel.GotoNextSourceReference();
+
+			mOutputPanel.GotoNextSourceReference();
 		}
 
 		[IDECommand]

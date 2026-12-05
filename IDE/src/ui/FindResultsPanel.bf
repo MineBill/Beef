@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Beefy.widgets;
 using Beefy.utils;
+using Beefy.gfx;
 using Beefy.theme.dark;
 using System.Threading;
 using Beefy;
@@ -12,13 +13,98 @@ using System.Diagnostics;
 using IDE.Util;
 
 namespace IDE.ui
-{    
-    public class FindResultsPanel : OutputPanel
-    {
-        public static String sCurrentDocument = "Current Document";
+{
+	// A search result line, or the file item that parents result lines. One list item
+	// type covers both so the tree view doesn't need separate list implementations.
+	class FindResultItem : IDEListViewItem
+	{
+		public String mFilePath ~ delete _;
+		public bool mIsFile;
+		public int32 mLine;
+		public int32 mLineChar;
+		public int32 mCharId = -1;
+		public FileEditData mEditData;
+		public ResultsTab mTab;
+
+		public this()
+		{
+			mOpenOnDoubleClick = false;
+		}
+
+		public void Goto()
+		{
+			int useLine = mLine;
+			int useLineChar = mLineChar;
+
+			if ((!mIsFile) && (mEditData != null) && (mEditData.mEditWidget != null) && (mCharId != -1))
+			{
+				let editWidgetContent = mEditData.mEditWidget.mEditWidgetContent;
+				int charIdx = editWidgetContent.mData.mTextIdData.GetPrepared().GetIndexFromId(mCharId);
+				if (charIdx != -1)
+					editWidgetContent.GetLineCharAtIdx(charIdx, out useLine, out useLineChar);
+			}
+
+			let panel = IDEApp.sApp.ShowSourceFileLocation(mFilePath, -1, -1, useLine, useLineChar, LocatorType.Always);
+			panel?.RecordHistoryLocation();
+		}
+	}
+
+	class FindResultsListView : DarkListView
+	{
+		protected override ListViewItem CreateListViewItem()
+		{
+			return new FindResultItem();
+		}
+	}
+
+	// One "Results" tab. Each tab has its own tree, status line, and replace undo data.
+	class ResultsTab
+	{
+		public FindResultsPanel mPanel;
+		public String mTitle ~ delete _;
+		public String mStatus ~ delete _;
+		public FindResultsListView mListView = new .() ~ delete _;
+		public FindResultItem mLastFileItem;
+		public List<FindResultItem> mAllResults = new .() ~ delete _;
+		public GlobalUndoData mGlobalUndoData;
+		public int mGotoIdx;
+		public float mX;
+		public float mWidth;
+
+		public this(FindResultsPanel panel, StringView title)
+		{
+			mPanel = panel;
+			mTitle = new String(title);
+			mStatus = new String();
+
+			mListView.InitScrollbars(true, true);
+			mListView.mAllowMultiSelect = false;
+			mListView.AddColumn(400, "Results");
+			mListView.mOnItemMouseDown.Add(new (item, x, y, btnNum, btnCount) =>
+				{
+					if ((btnNum == 0) && (btnCount > 1))
+					{
+						let resultItem = item.GetMainItem() as FindResultItem;
+						resultItem?.Goto();
+					}
+				});
+
+			mPanel.AddWidget(mListView);
+		}
+
+		public ~this()
+		{
+			if (mListView.mParent != null)
+				mListView.RemoveSelf();
+		}
+	}
+
+	public class FindResultsPanel : Panel
+	{
+		public static String sCurrentDocument = "Current Document";
 		public static String sCurrentProject = "Current Project";
 		public static String sUnlockedProjects = "Unlocked Projects";
-        public static String sEntireSolution = "Entire Solution";
+		public static String sEntireSolution = "Entire Solution";
 		public static String[] sLocationStrings = new .(sCurrentDocument, sCurrentProject, sUnlockedProjects, sEntireSolution) ~ delete _;
 
 		class QueuedEntry
@@ -27,43 +113,40 @@ namespace IDE.ui
 			public int32 mLine;
 			public int32 mColumn;
 			public String mText ~ delete _;
+			public ResultsTab mTab;
 		}
 
-        Queue<String> mPendingLines = new .() ~ DeleteContainerAndItems!(_);
 		Queue<QueuedEntry> mQueuedEntries = new .() ~ DeleteContainerAndItems!(_);
 
-		int32 mCurLineNum;
 		HashSet<String> mFoundPathSet ~ DeleteContainerAndItems!(_);
-        List<String> mSearchPaths ~ DeleteContainerAndItems!(_);
-        SearchOptions mSearchOptions ~ delete _;
-        Thread mSearchThread ~ delete _;
+		List<String> mSearchPaths ~ DeleteContainerAndItems!(_);
+		SearchOptions mSearchOptions ~ delete _;
+		Thread mSearchThread ~ delete _;
 		Monitor mMonitor = new Monitor() ~ delete _;
 		bool mCancelling;
-        //bool mAbortSearch;
 
-        public class SearchOptions
-        {
-            public String mSearchString ~ delete _;
+		List<ResultsTab> mTabs = new .();
+		ResultsTab mActiveTab;
+		ResultsTab mSearchTab;
+		float mTabHeight;
+		float mStatusHeight;
+		int32 mHoverTabIdx = -1;
+		int32 mHoverCloseTabIdx = -1;
+		DarkButton mUndoButton;
+		List<FindResultItem> mUnboundResults = new .() ~ delete _;
+		int32 mLastEditDataRevision;
+
+		public class SearchOptions
+		{
+			public String mSearchString ~ delete _;
 			public String mReplaceString ~ delete _;
-            public String mSearchLocation ~ delete _;
+			public String mSearchLocation ~ delete _;
 			public List<String> mFileTypes ~ DeleteContainerAndItems!(_);
 			public bool mMatchCase;
 			public bool mMatchWholeWord;
 			public bool mRecurseDirectories;
 			public bool mDeferredFindFiles;
-        }
-
-		// This is so we can remap to the correct source location even if we add or remove lines above the found line
-		class LineSrcInfo
-		{
-			public FileEditData mEditData;
-			public int32 mCharId;
-			public int32 mLine;
-			public int32 mLineChar;
 		}
-		List<LineSrcInfo> mLineSrcInfo = new List<LineSrcInfo>() ~ DeleteContainerAndItems!(_);
-		bool mHasUnboundLineSrcInfos;
-		int32 mLastEditDataRevision;
 
 		class FindInfo
 		{
@@ -73,202 +156,258 @@ namespace IDE.ui
 		Dictionary<String, FindInfo> mFindInfoMap = new Dictionary<String, FindInfo>() ~ { for (var kv in mFindInfoMap) delete kv.value; delete _; };
 		List<String> mDeferredReplacePaths = new List<String>() ~ DeleteContainerAndItems!(_);
 
-        public this()
-        {
-        	((OutputWidgetContent)mOutputWidget.mEditWidgetContent).mGotoReferenceEvent.Add(new => GotoRefrenceAtLine);
-        }        
-
-		bool GotoRefrenceAtLine(int line, int lineOfs)
+		public this()
 		{
-			if (line >= mLineSrcInfo.Count)
-				return false;
+			mTabHeight = DarkTheme.sUnitSize;
+			mStatusHeight = GS!(18);
 
-			var lineSrcInfo = ref mLineSrcInfo[line];
-			if (lineSrcInfo == null)
-				return false;
-			if (lineSrcInfo.mEditData.mEditWidget == null)
-				return false;
-
-			var editWidgetContent = lineSrcInfo.mEditData.mEditWidget.mEditWidgetContent;
-			if (editWidgetContent == null)
-				return false;
-
-			int charIdx = editWidgetContent.mData.mTextIdData.GetPrepared().GetIndexFromId(lineSrcInfo.mCharId);
-			if (charIdx == -1)
-				return false;
-
-			int remappedLine;
-			int remappedLineChar;
-			editWidgetContent.GetLineCharAtIdx(charIdx, out remappedLine, out remappedLineChar);
-
-			var filePath = lineSrcInfo.mEditData.mFilePath;
-			var panel = IDEApp.sApp.ShowSourceFileLocation(filePath, -1, -1/*IDEApp.sApp.mWorkspace.GetHighestCompileIdx()*/, remappedLine, remappedLineChar, LocatorType.Always);
-			panel?.RecordHistoryLocation();
-			return true;
+			mUndoButton = new DarkButton();
+			mUndoButton.Label = "Undo Replace";
+			mUndoButton.mOnMouseClick.Add(new (btn) =>
+				{
+					var tab = mActiveTab;
+					if ((tab == null) || (tab.mGlobalUndoData == null))
+						return;
+					if (!IsUndoDataValid(tab.mGlobalUndoData))
+						return;
+					GlobalUndoAction undoAction = scope .(null, tab.mGlobalUndoData);
+					undoAction.Undo();
+				});
+			mUndoButton.SetVisible(false);
+			AddWidget(mUndoButton);
 		}
 
-		bool IsWordChar(char32 c32)
+		public ~this()
 		{
-			return c32.IsLetterOrDigit || (c32 == '_');
+			StopSearch();
+			DeleteAllTabs();
+			Widget.RemoveAndDelete(mUndoButton);
+			delete mTabs;
 		}
 
-		void SearchThread()
+		static bool IsUndoDataValid(GlobalUndoData globalUndoData)
 		{
-		    int32 linesMatched = 0;
-		    int32 filesMatched = 0;
-		    int32 filesSearched = 0;
+			return ((!gApp.mGlobalUndoManager.mGlobalUndoDataList.IsEmpty) &&
+				(gApp.mGlobalUndoManager.mGlobalUndoDataList.Back == globalUndoData) &&
+				(globalUndoData.mUndoCount == 0));
+		}
 
-			if (mSearchOptions.mDeferredFindFiles)
+		ResultsTab CreateTab(StringView title)
+		{
+			var tab = new ResultsTab(this, title);
+			tab.mListView.SetVisible(false);
+			mTabs.Add(tab);
+
+			if (mActiveTab == null)
+				SetActiveTab(tab);
+			else
+				ResizeComponents();
+
+			MarkDirty();
+			return tab;
+		}
+
+		public void BeginResults(StringView title)
+		{
+			SetActiveTab(CreateTab(title));
+		}
+
+		void SetActiveTab(ResultsTab tab)
+		{
+			if (mActiveTab == tab)
+				return;
+
+			if (mActiveTab != null)
+				mActiveTab.mListView.SetVisible(false);
+
+			mActiveTab = tab;
+			if (tab != null)
 			{
-				AddFilesFromDirectory(mSearchOptions.mSearchLocation, mSearchOptions);
+				tab.mListView.SetVisible(true);
+				ResizeComponents();
 			}
 
-			String line = scope String();
+			MarkDirty();
+		}
 
-		    for (var filePath in mSearchPaths)
-			FileBlock:
-		    {
-		        filesSearched++;
+		void DeleteTab(ResultsTab tab)
+		{
+			if (mActiveTab == tab)
+				mActiveTab = null;
+			if (mSearchTab == tab)
+				mSearchTab = null;
 
-				if (mCancelling)
-					break;
+			for (int i = mUnboundResults.Count - 1; i >= 0; i--)
+				if (mUnboundResults[i].mTab == tab)
+					mUnboundResults.RemoveAt(i);
 
-				StreamReader reader = null;
+			mTabs.Remove(tab);
+			delete tab;
 
-				String fileText = null;
+			if ((mActiveTab == null) && (mTabs.Count > 0))
+				SetActiveTab(mTabs.Back);
+		}
 
-				if (mSearchOptions.mSearchString.IsEmpty)
-					break;
+		void DeleteAllTabs()
+		{
+			while (mTabs.Count > 0)
+				DeleteTab(mTabs.Back);
+			mActiveTab = null;
+			mSearchTab = null;
+			mUnboundResults.Clear();
+		}
 
-				FindInfo findInfo;
-				if (mFindInfoMap.TryGetValue(filePath, out findInfo))
-				{
-					fileText = findInfo.mContent;
-				}
+		void CloseTab(ResultsTab tab)
+		{
+			if ((tab == mSearchTab) && (mSearchThread != null))
+			{
+				mCancelling = true;
+				StopSearch();
+			}
 
-				if (fileText != null)
-				{
-					let strStream = scope:FileBlock StringStream(fileText, .Reference);
-					reader = scope:FileBlock StreamReader(strStream, UTF8Encoding.UTF8, false, 1024);
-				}
-				else
-				{
-					let streamReader = new StreamReader();
-					if (streamReader.Open(filePath) case .Err(let errCode))
-					{
-						delete streamReader;
-						if (errCode != .NotFound)
-							QueueLine(scope String()..AppendF("Failed to open file: {0}", filePath));
-						continue;
-					}
+			DeleteTab(tab);
+			mHoverTabIdx = -1;
+			mHoverCloseTabIdx = -1;
 
-					reader = streamReader;
-					defer:FileBlock delete reader;
-				}
+			if (mTabs.IsEmpty)
+			{
+				var tool = gApp.mToolWindowDock?.FindTool(this);
+				if (tool != null)
+					gApp.mToolWindowDock.CloseTool(tool);
+			}
 
-				bool hasDeferredReplace = false;
+			ResizeComponents();
+			MarkDirty();
+		}
 
-		        if (reader != null)
-		        {
-					char8* searchPtr = mSearchOptions.mSearchString.Ptr;
-					int searchLength = mSearchOptions.mSearchString.Length;
+		public override void Serialize(StructuredData data)
+		{
+			data.Add("Type", "FindResultsPanel");
+		}
 
-		            bool hadMatch = false;
-		            int32 lineNum = 0;
-		            while (!reader.EndOfStream)
-		            {
-						if (mCancelling)
-							break;
+		public override bool Deserialize(StructuredData data)
+		{
+			return base.Deserialize(data);
+		}
 
-						line.Clear();
-		                reader.ReadLine(line);
+		void AddStatus(ResultsTab tab, StringView text)
+		{
+			if (tab == null)
+				return;
+			tab.mStatus.Set(text);
+			MarkDirty();
+		}
 
-						char8* linePtr = line.Ptr;
+		public void QueueLine(String text)
+		{
+			using (mMonitor.Enter())
+			{
+				QueuedEntry entry = new .();
+				entry.mText = new .(text);
+				entry.mTab = mSearchTab;
+				mQueuedEntries.Add(entry);
+			}
+		}
 
-						bool lineMatched = false;
-						if (mSearchOptions.mMatchWholeWord)
-						{
-							line.EnsureNullTerminator();
-							bool isNewStart = true;
-							int lineIdx = 0;
-							for (let c32 in line.DecodedChars)
-							{
-								if ((isNewStart) && (mSearchOptions.mMatchCase ?
-									String.[Friend]EqualsHelper(linePtr + lineIdx, searchPtr, searchLength) :
-									String.[Friend]EqualsIgnoreCaseHelper(linePtr + lineIdx, searchPtr, searchLength)))
-								{
-									int checkIdx = lineIdx + searchLength;
-									if (checkIdx >= line.Length)
-									{
-										lineMatched = true;
-										break;
-									}
+		public void QueueLine(FileEditData fileEditData, int32 line, int32 lineChar, String lineStr)
+		{
+			using (mMonitor.Enter())
+			{
+				QueuedEntry entry = new .();
+				entry.mFileName = new .(fileEditData.mFilePath);
+				entry.mLine = line;
+				entry.mColumn = lineChar;
+				entry.mText = new .(lineStr);
+				entry.mTab = mActiveTab;
+				mQueuedEntries.Add(entry);
+			}
+		}
 
-									char32 nextC = line.GetChar32(checkIdx).c;
-									if (!IsWordChar(nextC))
-									{
-										lineMatched = true;
-										break;
-									}
-								}	
+		public void QueueLine(String fileName, int32 line, int32 column, String text)
+		{
+			using (mMonitor.Enter())
+			{
+				QueuedEntry entry = new .();
+				entry.mFileName = new .(fileName);
+				entry.mLine = line;
+				entry.mColumn = column;
+				entry.mText = new .(text);
+				entry.mTab = mSearchTab;
+				mQueuedEntries.Add(entry);
+			}
+		}
 
-								isNewStart = !IsWordChar(c32);
-								lineIdx = @c32.NextIndex;
-							}
-						}
-						else
-							lineMatched = line.IndexOf(mSearchOptions.mSearchString, !mSearchOptions.mMatchCase) != -1;
+		FindResultItem AddResult(ResultsTab tab, StringView fileName, int32 line, int32 lineChar, StringView text)
+		{
+			FindResultItem fileItem = tab.mLastFileItem;
+			if ((fileItem == null) || (!fileItem.mFilePath.Equals(fileName)))
+			{
+				fileItem = (FindResultItem)tab.mListView.GetRoot().CreateChildItem();
+				fileItem.mIsFile = true;
+				fileItem.mFilePath = new String(fileName);
+				fileItem.mTab = tab;
+				fileItem.Label = fileName;
+				fileItem.IconImage = DarkTheme.sDarkTheme.GetImage(.Document);
+				fileItem.MakeParent();
+				fileItem.Open(true, true);
+				tab.mLastFileItem = fileItem;
+			}
 
-		                if (lineMatched)
-		                {
-							line.Trim();
+			var lineItem = (FindResultItem)fileItem.CreateChildItem();
+			lineItem.mIsFile = false;
+			lineItem.mFilePath = new String(fileName);
+			lineItem.mTab = tab;
+			lineItem.mLine = line;
+			lineItem.mLineChar = lineChar;
+			lineItem.Label = scope String()..AppendF("{0}: {1}", line + 1, text);
+			lineItem.IconImage = DarkTheme.sDarkTheme.GetImage(.LinePointer);
 
-		                    linesMatched++;
-		                    hadMatch = true;
-							if (mSearchOptions.mReplaceString != null)
-							{
-								hasDeferredReplace = true;
-								break;
-							}
-							else
-		                    {
-								const int maxLen = 4096;
-								if (line.Length >= maxLen)
-								{
-									line.RemoveToEnd(maxLen);
-									line.Append("...");
-								}	
-								for (var c in ref line.RawChars)
-								{
-									if (c.IsControl)
-										c = ' ';
-								}
-								QueueLine(filePath, lineNum, 0, line);
-							}
-		                }
+			BindEditData(lineItem);
+			tab.mAllResults.Add(lineItem);
 
-						lineNum++;
-		            }
+			fileItem.Open(true, true);
+			return lineItem;
+		}
 
-		            if (hadMatch)
-		                filesMatched++;
-		        }
-
-   				if (hasDeferredReplace)
-				{
-					mDeferredReplacePaths.Add(filePath);
-				}
-		    }
-		    
-			String outLine = scope String();
-			if (mSearchOptions.mReplaceString != null)
-				outLine.AppendF("Replacing text in {0} file{1}. Total files searched: {2}", filesMatched, (filesMatched == 1) ? "" : "s", filesSearched);
+		void BindEditData(FindResultItem item)
+		{
+			item.mEditData = gApp.GetEditData(item.mFilePath, true, false);
+			if ((item.mEditData != null) && (item.mEditData.mEditWidget != null))
+			{
+				let editWidgetContent = item.mEditData.mEditWidget.mEditWidgetContent;
+				int textIdx = editWidgetContent.GetTextIdx(item.mLine, item.mLineChar);
+				item.mCharId = (int32)editWidgetContent.mData.mTextIdData.GetIdAtIndex(textIdx);
+			}
 			else
-				outLine.AppendF("Matching lines: {0}  Matching files: {1}  Total files searched: {2}", linesMatched, filesMatched, filesSearched);
-		    QueueLine(outLine);
+			{
+				item.mCharId = -1;
+				mUnboundResults.Add(item);
+			}
+		}
 
-			if (mCancelling)
-				QueueLine("Search cancelled");
+		void UpdateUnboundResults()
+		{
+			if (mUnboundResults.IsEmpty)
+				return;
+			if (mLastEditDataRevision == IDEApp.sApp.mFileDataDataRevision)
+				return;
+
+			for (int i = mUnboundResults.Count - 1; i >= 0; i--)
+			{
+				var item = mUnboundResults[i];
+				if ((item.mEditData == null) || (item.mEditData.mEditWidget == null))
+					item.mEditData = gApp.GetEditData(item.mFilePath, false, false);
+
+				if ((item.mEditData == null) || (item.mEditData.mEditWidget == null))
+					continue;
+
+				let editWidgetContent = item.mEditData.mEditWidget.mEditWidgetContent;
+				int textIdx = editWidgetContent.GetTextIdx(item.mLine, item.mLineChar);
+				item.mCharId = (int32)editWidgetContent.mData.mTextIdData.GetIdAtIndex(textIdx);
+				mUnboundResults.RemoveAt(i);
+			}
+
+			mLastEditDataRevision = IDEApp.sApp.mFileDataDataRevision;
 		}
 
 		public bool IsSearching
@@ -284,26 +423,26 @@ namespace IDE.ui
 			mCancelling = true;
 		}
 
-        void StopSearch()
-        {
-            if (mSearchThread != null)
-            {                
-                mSearchThread.Join();
+		void StopSearch()
+		{
+			if (mSearchThread != null)
+			{
+				mSearchThread.Join();
 				DeleteAndNullify!(mSearchThread);
-				DeleteAndNullify!(mSearchOptions);
-				mPendingLines.ClearAndDeleteItems();
-				mQueuedEntries.ClearAndDeleteItems();
-				DeleteContainerAndItems!(mSearchPaths);
-				mSearchPaths = null;
-				DeleteContainerAndItems!(mFoundPathSet);
-				mFoundPathSet = null;
-				for (var kv in mFindInfoMap)
-					delete kv.value;
-				mFindInfoMap.Clear();
-				mDeferredReplacePaths.Clear();
-				mCancelling = false;
-            }
-        }
+			}
+
+			DeleteAndNullify!(mSearchOptions);
+			mQueuedEntries.ClearAndDeleteItems();
+			DeleteContainerAndItems!(mSearchPaths);
+			mSearchPaths = null;
+			DeleteContainerAndItems!(mFoundPathSet);
+			mFoundPathSet = null;
+			for (var kv in mFindInfoMap)
+				delete kv.value;
+			mFindInfoMap.Clear();
+			mDeferredReplacePaths.Clear();
+			mCancelling = false;
+		}
 
 		bool PassesFilter(StringView fileName, SearchOptions searchOptions)
 		{
@@ -330,33 +469,33 @@ namespace IDE.ui
 			return passes;
 		}
 
-        void AddFromFilesFolder(ProjectFolder projectFolder, SearchOptions searchOptions)
-        {
-            for (var projectEntry in projectFolder.mChildItems)
-            {
-                var childFolder = projectEntry as ProjectFolder;
-                if (childFolder != null)
-                    AddFromFilesFolder(childFolder, searchOptions);
+		void AddFromFilesFolder(ProjectFolder projectFolder, SearchOptions searchOptions)
+		{
+			for (var projectEntry in projectFolder.mChildItems)
+			{
+				var childFolder = projectEntry as ProjectFolder;
+				if (childFolder != null)
+					AddFromFilesFolder(childFolder, searchOptions);
 
-                var projectSource = projectEntry as ProjectSource;
-                if (projectSource != null)
-                {
-                    var path = scope String();
-                    projectSource.GetFullImportPath(path);
+				var projectSource = projectEntry as ProjectSource;
+				if (projectSource != null)
+				{
+					var path = scope String();
+					projectSource.GetFullImportPath(path);
 
 					var upperPath = scope String(path);
 					IDEUtils.FixFilePath(upperPath);
 					if (!Environment.IsFileSystemCaseSensitive)
 						upperPath.ToUpper();
 
-                    if ((!mFoundPathSet.Contains(upperPath)) && (PassesFilter(path, searchOptions)))
-                    {
+					if ((!mFoundPathSet.Contains(upperPath)) && (PassesFilter(path, searchOptions)))
+					{
 						mSearchPaths.Add(new String(path));
 						mFoundPathSet.Add(new String(upperPath));
 					}
-                }
-            }
-        }
+				}
+			}
+		}
 
 		void AddFilesFromDirectory(StringView dirPath, SearchOptions searchOptions)
 		{
@@ -405,14 +544,17 @@ namespace IDE.ui
 			}
 		}
 
-        public void Search(SearchOptions searchOptions)
-        {
-            if (mSearchThread != null)
-                StopSearch();
+		public void Search(SearchOptions searchOptions)
+		{
+			if (mSearchThread != null)
+				StopSearch();
 
 			mCancelling = false;
-            Clear();
-            QueueLine("Searching...");
+
+			let title = scope String()..AppendF("Occurrences of '{}'", searchOptions.mSearchString);
+			mSearchTab = CreateTab(title);
+			SetActiveTab(mSearchTab);
+			AddStatus(mSearchTab, "Searching...");
 
 			bool isReplace = searchOptions.mReplaceString != null;
 
@@ -425,7 +567,7 @@ namespace IDE.ui
 					if ((isReplace) && (project.mLocked))
 						continue;
 
-				    AddFromFilesFolder(project.mRootFolder, searchOptions);
+					AddFromFilesFolder(project.mRootFolder, searchOptions);
 				}
 			}
 			else if (searchOptions.mSearchLocation == sUnlockedProjects)
@@ -435,7 +577,7 @@ namespace IDE.ui
 					if (project.mLocked)
 						continue;
 
-				    AddFromFilesFolder(project.mRootFolder, searchOptions);
+					AddFromFilesFolder(project.mRootFolder, searchOptions);
 				}
 			}
 			else if (searchOptions.mSearchLocation == sCurrentDocument)
@@ -457,7 +599,7 @@ namespace IDE.ui
 						var project = sourceViewPanel.mProjectSource.mProject;
 						if ((isReplace) && (project.mLocked))
 						{
-							QueueLine(scope String()..AppendF("ERROR: Project '{}' not processed for Find and Replace because it's locked", project.mProjectName));
+							AddStatus(mSearchTab, scope String()..AppendF("ERROR: Project '{}' not processed for Find and Replace because it's locked", project.mProjectName));
 						}
 						else
 							AddFromFilesFolder(project.mRootFolder, searchOptions);
@@ -541,141 +683,210 @@ namespace IDE.ui
 				}
 			}
 
-            mSearchOptions = searchOptions;
-            mSearchThread = new Thread(new => SearchThread);
-            mSearchThread.Start(false);
-        }
-
-        public override void Serialize(StructuredData data)
-        {            
-            data.Add("Type", "FindResultsPanel");
-        }
-
-        public override bool Deserialize(StructuredData data)
-        {
-            return base.Deserialize(data);
-        }
-        
-        public void AddPendingLine(String text)
-        {
-			mCurLineNum++;
-            using (mMonitor.Enter())
-                mPendingLines.Add(new String(text));
-        }
-
-		void RecordLineData(int32 ouputLineNum, FileEditData fileEditData)
-		{
-
+			mSearchOptions = searchOptions;
+			mSearchThread = new Thread(new => SearchThread);
+			mSearchThread.Start(false);
 		}
 
-		public void QueueLine(FileEditData fileEditData, int32 line, int32 lineChar, String lineStr)
+		bool IsWordChar(char32 c32)
 		{
-			RecordLineData(mCurLineNum, fileEditData);
-
-			int charId = -1;
-			if (fileEditData.mEditWidget != null)
-			{
-				let editWidgetContent = fileEditData.mEditWidget.mEditWidgetContent;
-				int textIdx = editWidgetContent.GetTextIdx(line, lineChar);
-				charId = editWidgetContent.mData.mTextIdData.GetIdAtIndex(textIdx);
-			}
-			else
-			{
-				mHasUnboundLineSrcInfos = true;
-			}
-
-			while (mCurLineNum >= mLineSrcInfo.Count)
-				mLineSrcInfo.Add(null);
-			var lineSrcInfo = new LineSrcInfo();
-			lineSrcInfo.mCharId = (int32)charId;
-			lineSrcInfo.mEditData = fileEditData;
-			lineSrcInfo.mLine = line;
-			lineSrcInfo.mLineChar = lineChar;
-			mLineSrcInfo[mCurLineNum] = lineSrcInfo;
-
-			String outStr = scope String();
-			outStr.AppendF("{0}({1}): {2}", fileEditData.mFilePath, line + 1, lineStr);
-			gApp.mFindResultsPanel.AddPendingLine(outStr);
+			return c32.IsLetterOrDigit || (c32 == '_');
 		}
 
-		public void QueueLine(String text)
+		void SearchThread()
 		{
-			using (mMonitor.Enter())
-			{
-				QueuedEntry entry = new .();
-				entry.mText = new .(text);
-				mQueuedEntries.Add(entry);
-			}
-		}
+			int32 linesMatched = 0;
+			int32 filesMatched = 0;
+			int32 filesSearched = 0;
 
-		public void QueueLine(String fileName, int32 line, int32 column, String text)
-		{
-			using (mMonitor.Enter())
+			if (mSearchOptions.mDeferredFindFiles)
 			{
-				QueuedEntry entry = new .();
-				entry.mFileName = new .(fileName);
-				entry.mLine = line;
-				entry.mColumn = column;
-				entry.mText = new .(text);
-				mQueuedEntries.Add(entry);
+				AddFilesFromDirectory(mSearchOptions.mSearchLocation, mSearchOptions);
 			}
-		}
-        
-        public override void Update()
-        {
-            base.Update();
 
-			// Try to bind locations to charIds if new files have been loaded
-			if ((mHasUnboundLineSrcInfos) && (mLastEditDataRevision != IDEApp.sApp.mFileDataDataRevision))
+			String line = scope String();
+
+			for (var filePath in mSearchPaths)
+			FileBlock:
 			{
-				mHasUnboundLineSrcInfos = false;
-				for (var lineSrcInfo in mLineSrcInfo)
+				filesSearched++;
+
+				if (mCancelling)
+					break;
+
+				StreamReader reader = null;
+
+				String fileText = null;
+
+				if (mSearchOptions.mSearchString.IsEmpty)
+					break;
+
+				FindInfo findInfo;
+				if (mFindInfoMap.TryGetValue(filePath, out findInfo))
 				{
-					if (lineSrcInfo == null)
-						continue;
-					if (lineSrcInfo.mCharId != -1)
-						continue;
-					
-					if (lineSrcInfo.mEditData.mEditWidget == null)
+					fileText = findInfo.mContent;
+				}
+
+				if (fileText != null)
+				{
+					let strStream = scope:FileBlock StringStream(fileText, .Reference);
+					reader = scope:FileBlock StreamReader(strStream, UTF8Encoding.UTF8, false, 1024);
+				}
+				else
+				{
+					let streamReader = new StreamReader();
+					if (streamReader.Open(filePath) case .Err(let errCode))
 					{
-						mHasUnboundLineSrcInfos = true;
+						delete streamReader;
+						if (errCode != .NotFound)
+							QueueLine(scope String()..AppendF("Failed to open file: {0}", filePath));
 						continue;
 					}
 
-					let editWidgetContent = lineSrcInfo.mEditData.mEditWidget.mEditWidgetContent;
-					int textIdx = editWidgetContent.GetTextIdx(lineSrcInfo.mLine, lineSrcInfo.mLineChar);
-					lineSrcInfo.mCharId = (int32)editWidgetContent.mData.mTextIdData.GetIdAtIndex((int32)textIdx);
+					reader = streamReader;
+					defer:FileBlock delete reader;
 				}
 
-				mLastEditDataRevision = IDEApp.sApp.mFileDataDataRevision;
+				bool hasDeferredReplace = false;
+
+				if (reader != null)
+				{
+					char8* searchPtr = mSearchOptions.mSearchString.Ptr;
+					int searchLength = mSearchOptions.mSearchString.Length;
+
+					bool hadMatch = false;
+					int32 lineNum = 0;
+					while (!reader.EndOfStream)
+					{
+						if (mCancelling)
+							break;
+
+						line.Clear();
+						reader.ReadLine(line);
+
+						char8* linePtr = line.Ptr;
+
+						bool lineMatched = false;
+						if (mSearchOptions.mMatchWholeWord)
+						{
+							line.EnsureNullTerminator();
+							bool isNewStart = true;
+							int lineIdx = 0;
+							for (let c32 in line.DecodedChars)
+							{
+								if ((isNewStart) && (mSearchOptions.mMatchCase ?
+									String.[Friend]EqualsHelper(linePtr + lineIdx, searchPtr, searchLength) :
+									String.[Friend]EqualsIgnoreCaseHelper(linePtr + lineIdx, searchPtr, searchLength)))
+								{
+									int checkIdx = lineIdx + searchLength;
+									if (checkIdx >= line.Length)
+									{
+										lineMatched = true;
+										break;
+									}
+
+									char32 nextC = line.GetChar32(checkIdx).c;
+									if (!IsWordChar(nextC))
+									{
+										lineMatched = true;
+										break;
+									}
+								}
+
+								isNewStart = !IsWordChar(c32);
+								lineIdx = @c32.NextIndex;
+							}
+						}
+						else
+							lineMatched = line.IndexOf(mSearchOptions.mSearchString, !mSearchOptions.mMatchCase) != -1;
+
+						if (lineMatched)
+						{
+							line.Trim();
+
+							linesMatched++;
+							hadMatch = true;
+							if (mSearchOptions.mReplaceString != null)
+							{
+								hasDeferredReplace = true;
+								break;
+							}
+							else
+							{
+								const int maxLen = 4096;
+								if (line.Length >= maxLen)
+								{
+									line.RemoveToEnd(maxLen);
+									line.Append("...");
+								}
+								for (var c in ref line.RawChars)
+								{
+									if (c.IsControl)
+										c = ' ';
+								}
+								QueueLine(filePath, lineNum, 0, line);
+							}
+						}
+
+						lineNum++;
+					}
+
+					if (hadMatch)
+						filesMatched++;
+				}
+
+				if (hasDeferredReplace)
+				{
+					mDeferredReplacePaths.Add(filePath);
+				}
 			}
 
-            using (mMonitor.Enter())
-            {
+			String outLine = scope String();
+			if (mSearchOptions.mReplaceString != null)
+				outLine.AppendF("Replacing text in {0} file{1}. Total files searched: {2}", filesMatched, (filesMatched == 1) ? "" : "s", filesSearched);
+			else
+				outLine.AppendF("Matching lines: {0}  Matching files: {1}  Total files searched: {2}", linesMatched, filesMatched, filesSearched);
+			if (mCancelling)
+				outLine.Append(" (cancelled)");
+			QueueLine(outLine);
+		}
+
+		public override void Update()
+		{
+			base.Update();
+
+			UpdateUnboundResults();
+
+			using (mMonitor.Enter())
+			{
+				bool hadResults = false;
 				while (!mQueuedEntries.IsEmpty)
 				{
 					var entry = mQueuedEntries.PopFront();
+					ResultsTab tab = entry.mTab;
+					if (tab == null)
+					{
+						if (mActiveTab == null)
+							SetActiveTab(CreateTab("Results"));
+						tab = mActiveTab;
+					}
+
 					if (entry.mFileName == null)
-						AddPendingLine(entry.mText);
+						AddStatus(tab, entry.mText);
 					else
-						QueueLine(gApp.GetEditData(entry.mFileName, true, false), entry.mLine, entry.mColumn, entry.mText);
+					{
+						AddResult(tab, entry.mFileName, entry.mLine, entry.mColumn, entry.mText);
+						hadResults = true;
+					}
 					delete entry;
 				}
 
-                if (mPendingLines.Count > 0)
-                {
-                    String sb = scope String();
-
-                    while (mPendingLines.Count > 0)
-                    {
-						var pendingLine = mPendingLines.PopFront();
-                        sb.Append(pendingLine, "\n");
-                        delete pendingLine;
-                    }
-
-                    WriteSmart(sb);
-                }
-            }
+				if (hadResults)
+				{
+					for (let tab in mTabs)
+						tab.mListView.UpdateListSize();
+				}
+			}
 
 			if ((mSearchThread != null) && (mSearchThread.Join(0)))
 			{
@@ -684,6 +895,7 @@ namespace IDE.ui
 					GlobalUndoData globalUndoData = gApp.mGlobalUndoManager.CreateUndoData();
 
 					int replaceCount = 0;
+					int replaceFileCount = 0;
 
 					for (var filePath in mDeferredReplacePaths)
 					{
@@ -699,10 +911,8 @@ namespace IDE.ui
 
 						let editWidgetContent = editData.mEditWidget.mEditWidgetContent;
 						let data = editData.mEditWidget.mEditWidgetContent.mData;
-						//let searchStrPtr = mSearchOptions.mSearchString.Ptr;
 
 						bool isNewStart = true;
-						//for (int i = 0; i < data.mTextLength - mSearchOptions.mSearchString.Length; i++)
 						int i = 0;
 
 						while (i <= data.mTextLength - mSearchOptions.mSearchString.Length)
@@ -779,73 +989,235 @@ namespace IDE.ui
 							gApp.mBfResolveCompiler.QueueDeferredResolveAll();
 						}
 
-						var line = scope String();
-						line.AppendF(" {0}: Replaced {1} instance{2}\n", filePath, replaceInFileCount, (replaceInFileCount == 1) ? "" : "s");
-						Write(line);
+						if (replaceInFileCount > 0)
+							replaceFileCount++;
 					}
 
-					if (replaceCount > 0)
+					if (mSearchTab != null)
 					{
-						Write("\n");
-						base.Update();
-						var ewc = (OutputWidgetContent)EditWidget.mEditWidgetContent;
-
-						var actionButton = new UndoRenameActionButton();
-						actionButton.mPanel = this;
-						actionButton.mLine = ewc.GetLineCount() - 1;
-						actionButton.Label = "Undo Replace";
-						actionButton.mGlobalUndoData = globalUndoData;
-						ewc.AddWidget(actionButton);
-						ewc.mActionWidgets.Add(actionButton);
+						mSearchTab.mGlobalUndoData = globalUndoData;
+						if (replaceCount > 0)
+						{
+							AddStatus(mSearchTab, scope String()..AppendF("Replaced {0} instance{1} in {2} file{3}.", replaceCount,
+								(replaceCount == 1) ? "" : "s", replaceFileCount, (replaceFileCount == 1) ? "" : "s"));
+						}
 					}
 				}
 
 				StopSearch();
 			}
-        }
 
-		class UndoRenameActionButton : OutputActionButton
-		{
-			public GlobalUndoData mGlobalUndoData;
-
-			bool IsValid => ((!gApp.mGlobalUndoManager.mGlobalUndoDataList.IsEmpty) &&
-				(gApp.mGlobalUndoManager.mGlobalUndoDataList.Back == mGlobalUndoData) &&
-				(mGlobalUndoData.mUndoCount == 0));
-
-			public override void Update()
+			var activeTab = mActiveTab;
+			if (activeTab != null)
 			{
-				base.Update();
+				bool showUndo = (activeTab.mGlobalUndoData != null) && (IsUndoDataValid(activeTab.mGlobalUndoData));
+				mUndoButton.SetVisible(showUndo);
+			}
+			else
+				mUndoButton.SetVisible(false);
+		}
 
-				if (!IsValid)
-					Close();
+		ResultsTab FindTabAt(float x)
+		{
+			for (let tab in mTabs)
+			{
+				if ((x >= tab.mX) && (x < tab.mX + tab.mWidth))
+					return tab;
+			}
+			return null;
+		}
+
+		public override void MouseDown(float x, float y, int32 btn, int32 btnCount)
+		{
+			if (y < mTabHeight)
+			{
+				var tab = FindTabAt(x);
+				if (tab != null)
+				{
+					if ((btn == 0) && (x >= tab.mX + tab.mWidth - GS!(22)))
+					{
+						CloseTab(tab);
+						return;
+					}
+
+					SetActiveTab(tab);
+				}
+				return;
 			}
 
-			public override void MouseClicked(float x, float y, float origX, float origY, int32 btn)
-			{
-				base.MouseClicked(x, y, origX, origY, btn);
-				if (!IsValid)
-				{
-					Close();
-					return;
-				}
+			base.MouseDown(x, y, btn, btnCount);
+		}
 
-				GlobalUndoAction undoAction = scope .(null, mGlobalUndoData);
-				undoAction.Undo();
+		public override void MouseMove(float x, float y)
+		{
+			base.MouseMove(x, y);
+
+			int32 newHoverTabIdx = -1;
+			int32 newHoverCloseTabIdx = -1;
+			if (y < mTabHeight)
+			{
+				for (int32 i = 0; i < mTabs.Count; i++)
+				{
+					var tab = mTabs[i];
+					if ((x >= tab.mX) && (x < tab.mX + tab.mWidth))
+					{
+						newHoverTabIdx = i;
+						if (x >= tab.mX + tab.mWidth - GS!(22))
+							newHoverCloseTabIdx = i;
+						break;
+					}
+				}
+			}
+
+			if ((newHoverTabIdx != mHoverTabIdx) || (newHoverCloseTabIdx != mHoverCloseTabIdx))
+			{
+				mHoverTabIdx = newHoverTabIdx;
+				mHoverCloseTabIdx = newHoverCloseTabIdx;
+				MarkDirty();
 			}
 		}
 
-
-		public override void Clear()
+		public override void MouseLeave()
 		{
-			base.Clear();
-			ClearAndDeleteItems(mLineSrcInfo);
-			mHasUnboundLineSrcInfos = false;
-			mCurLineNum = 0;
+			base.MouseLeave();
+			if ((mHoverTabIdx != -1) || (mHoverCloseTabIdx != -1))
+			{
+				mHoverTabIdx = -1;
+				mHoverCloseTabIdx = -1;
+				MarkDirty();
+			}
+		}
+
+		public override void Draw(Graphics g)
+		{
+			base.Draw(g);
+
+			if (mTabs.Count > 0)
+			{
+				using (g.PushColor(DarkTheme.COLOR_TAB_STRIP))
+					g.FillRect(0, 0, mWidth, mTabHeight);
+			}
+
+			using (g.PushColor(DarkTheme.COLOR_WINDOW))
+				g.FillRect(0, mTabHeight, mWidth, Math.Max(0, mHeight - mTabHeight));
+
+			g.SetFont(DarkTheme.sDarkTheme.mSmallFont);
+			float radius = DarkTheme.SURFACE_RADIUS * DarkTheme.sScale;
+
+			for (int32 i = 0; i < mTabs.Count; i++)
+			{
+				var tab = mTabs[i];
+				bool isActive = tab == mActiveTab;
+				bool isHover = (i == mHoverTabIdx);
+
+				uint32 tabColor = isActive ? DarkTheme.COLOR_TAB_ACTIVE :
+					(isHover ? DarkTheme.COLOR_TAB_HOVER : DarkTheme.COLOR_TAB_INACTIVE);
+
+				using (g.PushColor(tabColor))
+					g.FillRoundedRect(tab.mX, 0, tab.mWidth + 1, mTabHeight, radius, radius, 0, 0);
+
+				using (g.PushColor(isActive ? DarkTheme.COLOR_TEXT : 0xFFA8A8A8))
+					g.DrawString(tab.mTitle, tab.mX + GS!(9), 0, .Left, Math.Max(0, tab.mWidth - GS!(36)), .Truncate);
+
+				let closeImage = DarkTheme.sDarkTheme.GetImage((i == mHoverCloseTabIdx) ? .CloseOver : .Close);
+				float closeCenterX = tab.mX + tab.mWidth - GS!(13);
+				float closeY = (mTabHeight - closeImage.mHeight) * 0.5f;
+				using (g.PushColor((i == mHoverCloseTabIdx) ? 0xFFFFFFFF : (isActive ? 0xFFD0D0D0 : 0xFF808080)))
+					g.Draw(closeImage, closeCenterX - closeImage.mWidth * 0.5f, closeY);
+			}
+
+			var activeTab = mActiveTab;
+			if ((activeTab != null) && (!activeTab.mStatus.IsEmpty))
+			{
+				using (g.PushColor(DarkTheme.COLOR_TEXT))
+					g.DrawString(activeTab.mStatus, GS!(8), mTabHeight + GS!(2), .Left, Math.Max(0, mWidth - GS!(16)), .Ellipsis);
+			}
+		}
+
+		void ResizeComponents()
+		{
+			float curX = 0;
+			for (let tab in mTabs)
+			{
+				float wantWidth = DarkTheme.sDarkTheme.mSmallFont.GetWidth(tab.mTitle) + GS!(46);
+				tab.mWidth = Math.Min(wantWidth, Math.Max(mWidth * 0.6f, GS!(80)));
+				tab.mX = curX;
+				curX += tab.mWidth;
+			}
+
+			float contentY = mTabHeight + mStatusHeight;
+			float contentHeight = Math.Max(0, mHeight - contentY);
+
+			for (let tab in mTabs)
+				tab.mListView.Resize(0, contentY, mWidth, contentHeight);
+
+			if (mUndoButton != null)
+			{
+				float btnWidth = DarkTheme.sDarkTheme.mSmallFont.GetWidth(mUndoButton.Label) + GS!(24);
+				mUndoButton.Resize(Math.Max(0, mWidth - btnWidth - GS!(8)), Math.Max(contentY, mHeight - GS!(28)), btnWidth, GS!(20));
+			}
+		}
+
+		public override void Resize(float x, float y, float width, float height)
+		{
+			base.Resize(x, y, width, height);
+			ResizeComponents();
+		}
+
+		public override void RehupScale(float oldScale, float newScale)
+		{
+			base.RehupScale(oldScale, newScale);
+			mTabHeight = DarkTheme.sUnitSize;
+			mStatusHeight = GS!(18);
+			ResizeComponents();
+		}
+
+		public override void FocusForKeyboard()
+		{
+			if (mActiveTab != null)
+				mActiveTab.mListView.SetFocus();
+		}
+
+		public bool EscapeHandler()
+		{
+			if (mActiveTab == null)
+				return false;
+
+			var listView = mActiveTab.mListView;
+			var focusedItem = listView.GetRoot().FindFocusedItem();
+			if (focusedItem != null)
+			{
+				listView.GetRoot().SelectItemExclusively(null);
+				return true;
+			}
+
+			return false;
+		}
+
+		public void GotoNextSourceReference()
+		{
+			var tab = mActiveTab;
+			if ((tab == null) || (tab.mAllResults.IsEmpty))
+				return;
+
+			if (tab.mGotoIdx >= tab.mAllResults.Count)
+				tab.mGotoIdx = 0;
+
+			tab.mAllResults[tab.mGotoIdx].Goto();
+			tab.mGotoIdx = (tab.mGotoIdx + 1) % tab.mAllResults.Count;
+		}
+
+		public void Clear()
+		{
+			StopSearch();
+			DeleteAllTabs();
+			ResizeComponents();
+			MarkDirty();
 		}
 
 		public override bool HasAffinity(Widget otherPanel)
 		{
 			return base.HasAffinity(otherPanel) || (otherPanel is OutputPanel);
 		}
-    }
+	}
 }

@@ -332,8 +332,7 @@ namespace IDE.ui
 		{
 			gApp.ShowFindResults(false);
 
-			gApp.mFindResultsPanel.Clear();
-			gApp.mFindResultsPanel.QueueLine("Symbol results:");
+			gApp.mFindResultsPanel.BeginResults(scope String()..AppendF("Occurrences of '{}'", mReplaceStr));
 
 			for (int32 sourceIdx = 0; sourceIdx < mUpdatingProjectSources.Count; sourceIdx++)            
 			{
