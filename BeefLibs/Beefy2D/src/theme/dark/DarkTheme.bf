@@ -395,6 +395,7 @@ namespace Beefy.theme.dark
 		public static int32 sSrcImgScale = 1;
 		public static int32 sSrcImgUnitSize = 20;
 		public static int32 sUnitSize = 20;
+		public static float sMenuBarPading = GS!(4);
 
 		// Procedural surface styling, replacing the stretchable parts of the UI atlas. Widgets read these
 		// directly at draw time, so a theme change only needs a repaint. Settings.Colors drives them.

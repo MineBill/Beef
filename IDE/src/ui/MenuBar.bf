@@ -134,7 +134,7 @@ public class MenuBar : Widget
 			{
 				using (g.PushColor(Color.Mult(DarkTheme.COLOR_TEXT, Color.Get(0.12f))))
 				{
-					g.FillRect(0, 0, mWidth, mHeight);
+					g.FillRoundedRect(0, DarkTheme.sMenuBarPading, mWidth, mHeight - DarkTheme.sMenuBarPading * 2, 4);
 				}
 			}
 
@@ -180,6 +180,116 @@ public class MenuBar : Widget
 		MaximizeRestore,
 		Close
 	}
+
+	public enum TitleBarActionKind
+	{
+		Build,
+		Run,
+		Debug,
+		Stop
+	}
+
+	public class TitleBarActionButton : ButtonWidget
+	{
+		public TitleBarActionKind mKind;
+		public Image mIcon;
+
+		public this(TitleBarActionKind kind)
+		{
+			mKind = kind;
+		}
+
+		public override void Draw(Graphics g)
+		{
+			if ((!mDisabled) && (mMouseOver || mMouseDown))
+			{
+				using (g.PushColor(Color.Mult(DarkTheme.COLOR_TEXT, Color.Get(mMouseDown ? 0.16f : 0.08f))))
+				{
+					let padding = DarkTheme.sMenuBarPading;
+					g.FillRoundedRect(padding, padding, mWidth - padding * 2, mHeight - padding * 2, 3);
+				}
+			}
+
+			float cx = mWidth / 2;
+			float cy = mHeight / 2;
+
+			uint32 iconColor = DarkTheme.COLOR_TEXT;
+			switch (mKind)
+			{
+			case .Build:
+				iconColor = mDisabled ? DarkTheme.COLOR_TEXT_DISABLED : DarkTheme.COLOR_TEXT;
+			case .Run:
+				iconColor = mDisabled ? 0xFF506050 : 0xFF8CD867;
+			case .Debug:
+				iconColor = mDisabled ? 0xFF605070 : 0xFFAFA2FF;
+			case .Stop:
+				iconColor = mDisabled ? 0xFF999999 : 0xFFFF6060;
+			}
+
+			using (g.PushColor(iconColor))
+			{
+				if (mIcon != null)
+				{
+					g.Draw(mIcon, cx - mIcon.mWidth * 0.5f, cy - mIcon.mHeight * 0.5f);
+					return;
+				}
+
+				switch (mKind)
+				{
+				case .Build:
+					{
+						// A simple hammer: thick head and handle, angled for the title bar
+						using (g.PushRotate(-Math.PI_f / 4.0f, cx, cy))
+						{
+							g.FillRoundedRect(cx - GS!(1.5f), cy - GS!(2), GS!(3), GS!(11), GS!(1));
+							g.FillRoundedRect(cx - GS!(7), cy - GS!(8), GS!(14), GS!(5), GS!(1));
+							g.FillRect(cx - GS!(2), cy - GS!(4), GS!(4), GS!(2));
+						}
+					}
+				case .Run:
+					{
+						// Filled play triangle pointing right
+						float triWidth = GS!(11);
+						float triHeight = GS!(13);
+						float leftX = cx - triWidth * 0.45f;
+						float topY = cy - triHeight * 0.5f;
+						int32 rows = (int32)triHeight;
+						for (int32 i = 0; i < rows; i++)
+						{
+							float pct = (i + 0.5f) / rows;
+							float rowWidth = triWidth * (1.0f - Math.Abs(pct * 2.0f - 1.0f));
+							g.FillRect(leftX, topY + i, rowWidth, 1);
+						}
+					}
+				case .Debug:
+					{
+						// Bug body, head, antennae and legs
+						g.FillOval(cx, cy + GS!(2), GS!(4.5f), GS!(6));
+						g.FillCircle(cx, cy - GS!(6), GS!(3));
+						g.DrawLine(cx - GS!(2), cy - GS!(8), cx - GS!(4), cy - GS!(11), GS!(1));
+						g.DrawLine(cx + GS!(2), cy - GS!(8), cx + GS!(4), cy - GS!(11), GS!(1));
+						for (int32 legIdx = 0; legIdx < 3; legIdx++)
+						{
+							float legY = cy - GS!(1) + legIdx * GS!(4);
+							g.DrawLine(cx - GS!(4), legY, cx - GS!(8), legY - GS!(2), GS!(1));
+							g.DrawLine(cx + GS!(4), legY, cx + GS!(8), legY - GS!(2), GS!(1));
+						}
+					}
+				case .Stop:
+					{
+						g.FillRoundedRect(cx - GS!(5), cy - GS!(5), GS!(10), GS!(10), GS!(2));
+					}
+				}
+			}
+		}
+
+		public override void MouseClicked(float x, float y, float origX, float origY, int32 btn)
+		{
+			if (!mDisabled)
+				base.MouseClicked(x, y, origX, origY, btn);
+		}
+	}
+
 
 	public class WindowButton : Widget
 	{
@@ -254,12 +364,90 @@ public class MenuBar : Widget
 	public append List<Button> mButtons = .(8);
 	public UISysMenuRoot mSysMenuRoot = new .() ~ delete _;
 	public List<WindowButton> mWindowButtons = new .() ~ delete _;
+	public List<TitleBarActionButton> mActionButtons = new .() ~ delete _;
+	Image mBuildIcon ~ delete _;
+	Image mRunIcon ~ delete _;
+	Image mDebugIcon ~ delete _;
+	Image mStopIcon ~ delete _;
 	bool mHitTestAdded;
 	String mLastTitle ~ delete _;
 
 	public this()
 	{
 		mSysMenuRoot.mRootMenuBar = this;
+
+		CreateActionButtons();
+	}
+
+	Image LoadSVGIcon(StringView fileName)
+	{
+		let path = scope String()..Append(BFApp.sApp.mInstallDir, fileName);
+		return Image.LoadFromFile(path);
+	}
+
+	void ScaleActionIcons()
+	{
+		float iconSize = GS!(22);
+		if (iconSize <= 0)
+			iconSize = 18;
+
+		if (mBuildIcon != null)
+			mBuildIcon.Scale(iconSize / mBuildIcon.mSrcWidth);
+		if (mRunIcon != null)
+			mRunIcon.Scale(iconSize / mRunIcon.mSrcWidth);
+		if (mDebugIcon != null)
+			mDebugIcon.Scale(iconSize / mDebugIcon.mSrcWidth);
+		if (mStopIcon != null)
+			mStopIcon.Scale(iconSize / mStopIcon.mSrcWidth);
+	}
+
+	void CreateActionButtons()
+	{
+		mBuildIcon = LoadSVGIcon("images/MaterialSymbolsGavelRounded.svg");
+		mRunIcon = LoadSVGIcon("images/MaterialSymbolsPlayArrowRounded.svg");
+		mDebugIcon = LoadSVGIcon("images/MaterialSymbolsBugReportOutlineRounded.svg");
+		mStopIcon = LoadSVGIcon("images/MaterialSymbolsCropSquare.svg");
+
+		TitleBarActionButton AddActionButton(TitleBarActionKind kind)
+		{
+			var button = new TitleBarActionButton(kind);
+			switch (kind)
+			{
+			case .Build: button.mIcon = mBuildIcon;
+			case .Run: button.mIcon = mRunIcon;
+			case .Debug: button.mIcon = mDebugIcon;
+			case .Stop: button.mIcon = mStopIcon;
+			}
+			button.mOnMouseClick.Add(new (evt) =>
+				{
+					switch (kind)
+					{
+					case .Build: ExecuteCommand("Build Workspace");
+					case .Run: ExecuteCommand("Start Without Debugging");
+					case .Debug: ExecuteCommand("Start Debugging");
+					case .Stop:
+						if (gApp.IsCompiling)
+							ExecuteCommand("Cancel Build");
+						else
+							ExecuteCommand("Stop Debugging");
+					}
+				});
+			AddWidget(button);
+			mActionButtons.Add(button);
+			return button;
+		}
+
+		AddActionButton(.Build);
+		AddActionButton(.Run);
+		AddActionButton(.Debug);
+		AddActionButton(.Stop);
+	}
+
+	void ExecuteCommand(StringView commandName)
+	{
+		let key = scope String(commandName);
+		if (gApp.mCommands.mCommandMap.TryGetValue(key, var command))
+			command.mAction();
 	}
 
 	void CreateWindowButtons()
@@ -384,6 +572,8 @@ public class MenuBar : Widget
 
 	void ResizeComponents()
 	{
+		ScaleActionIcons();
+
 		let font = DarkTheme.sDarkTheme.mSmallFont;
 		let padding = GS!(20);
 		float offset = 0;
@@ -403,6 +593,23 @@ public class MenuBar : Widget
 			float x = mWidth - btnWidth * (buttonCount - i);
 			mWindowButtons[i].Resize(x, 0, btnWidth, mHeight);
 		}
+
+		// Build/run/debug/stop controls sit just before the window controls
+		float actionWidth = mHeight;
+		float actionRight = mWidth - btnWidth * buttonCount - GS!(4);
+		int32 actionCount = (int32)mActionButtons.Count;
+		for (int32 i = 0; i < actionCount; i++)
+		{
+			float x = actionRight - actionWidth * (actionCount - i);
+			mActionButtons[i].Resize(x, 0, actionWidth, mHeight);
+		}
+	}
+
+	public override void RehupScale(float oldScale, float newScale)
+	{
+		base.RehupScale(oldScale, newScale);
+		ScaleActionIcons();
+		ResizeComponents();
 	}
 
 	public override void Resize(float x, float y, float width, float height)
@@ -427,6 +634,9 @@ public class MenuBar : Widget
 			for (let btn in mButtons)
 				if ((lx >= btn.mX) && (lx < btn.mX + btn.mWidth) && (ly >= btn.mY) && (ly < btn.mY + btn.mHeight))
 					return .NotHandled;
+			for (let actionButton in mActionButtons)
+				if ((lx >= actionButton.mX) && (lx < actionButton.mX + actionButton.mWidth) && (ly >= actionButton.mY) && (ly < actionButton.mY + actionButton.mHeight))
+					return .NotHandled;
 			for (let windowButton in mWindowButtons)
 				if ((lx >= windowButton.mX) && (lx < windowButton.mX + windowButton.mWidth) && (ly >= windowButton.mY) && (ly < windowButton.mY + windowButton.mHeight))
 					return .NotHandled;
@@ -441,6 +651,7 @@ public class MenuBar : Widget
 	{
 		base.Update();
 
+		UpdateActionButtons();
 		if ((mWidgetWindow == null) || (!mWidgetWindow.mWindowFlags.HasFlag(.ClientDecorations)))
 			return;
 
@@ -449,6 +660,24 @@ public class MenuBar : Widget
 		{
 			String.NewOrSet!(mLastTitle, mWidgetWindow.mTitle);
 			MarkDirty();
+		}
+	}
+
+	void UpdateActionButtons()
+	{
+		bool isDebugging = (gApp.mDebugger != null) && (gApp.mDebugger.mIsRunning);
+		bool isBusy = gApp.IsCompiling || isDebugging || gApp.AreTestsRunning();
+		bool canStart = gApp.mWorkspace.IsInitialized && !isBusy;
+		bool canStop = isBusy;
+
+		for (let button in mActionButtons)
+		{
+			bool disabled = (button.mKind == .Stop) ? !canStop : !canStart;
+			if (button.mDisabled != disabled)
+			{
+				button.mDisabled = disabled;
+				button.MarkDirty();
+			}
 		}
 	}
 
@@ -466,7 +695,7 @@ public class MenuBar : Widget
 		let title = mWidgetWindow.mTitle;
 		if (!String.IsNullOrEmpty(title))
 		{
-			float rightInset = mWindowButtons.Count * GS!(46);
+			float rightInset = mWindowButtons.Count * GS!(46) + mActionButtons.Count * GS!(32) + GS!(4);
 			float leftInset = 0;
 			for (let btn in mButtons)
 				leftInset = Math.Max(leftInset, btn.mX + btn.mWidth);

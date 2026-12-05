@@ -50,7 +50,7 @@ namespace IDE.ui
             base.Resize(x, y, width, height);
 
             int32 statusHeight = GS!(20);
-            int32 menuHeight = GS!(24);
+            int32 menuHeight = GS!(34);
             mToolDock.Resize(0, menuHeight, width, Math.Clamp(height - statusHeight - menuHeight, 0, float.MaxValue));
             mMenuBar.Resize(0, 0, width, menuHeight);
             mStatusBar.Resize(0, mHeight - statusHeight, width, statusHeight);
