@@ -174,6 +174,31 @@ public class MenuBar : Widget
 	}
 
 
+	public class MenuToggleButton : ButtonWidget
+	{
+		public MenuBar mMenuBar;
+
+		public override void Draw(Graphics g)
+		{
+			if (mMouseOver || mMouseDown)
+			{
+				using (g.PushColor(Color.Mult(DarkTheme.COLOR_TEXT, Color.Get(mMouseDown ? 0.16f : 0.08f))))
+					g.FillRoundedRect(DarkTheme.sMenuBarPading, DarkTheme.sMenuBarPading, mWidth - DarkTheme.sMenuBarPading * 2, mHeight - DarkTheme.sMenuBarPading * 2, 4);
+			}
+
+			float lineWidth = GS!(15);
+			float lineHeight = GS!(1.5f);
+			float lineSpacing = GS!(5);
+			float cx = mWidth * 0.5f;
+			float cy = mHeight * 0.5f;
+			using (g.PushColor(DarkTheme.COLOR_TEXT))
+			{
+				for (int32 i = -1; i <= 1; i++)
+					g.FillRect(cx - lineWidth * 0.5f, cy + i * lineSpacing - lineHeight * 0.5f, lineWidth, lineHeight);
+			}
+		}
+	}
+
 	public enum WindowButtonKind
 	{
 		Minimize,
@@ -365,6 +390,9 @@ public class MenuBar : Widget
 	public UISysMenuRoot mSysMenuRoot = new .() ~ delete _;
 	public List<WindowButton> mWindowButtons = new .() ~ delete _;
 	public List<TitleBarActionButton> mActionButtons = new .() ~ delete _;
+	public MenuToggleButton mMenuToggle;
+	public bool mMenusVisible;
+	bool mPendingMenuHide;
 	Image mBuildIcon ~ delete _;
 	Image mRunIcon ~ delete _;
 	Image mDebugIcon ~ delete _;
@@ -375,6 +403,11 @@ public class MenuBar : Widget
 	public this()
 	{
 		mSysMenuRoot.mRootMenuBar = this;
+
+		mMenuToggle = new MenuToggleButton();
+		mMenuToggle.mMenuBar = this;
+		mMenuToggle.mOnMouseClick.Add(new (evt) => ToggleMenus());
+		AddWidget(mMenuToggle);
 
 		CreateActionButtons();
 	}
@@ -504,13 +537,66 @@ public class MenuBar : Widget
 	public void AddItemButton(Button btn)
 	{
 		mButtons.Add(btn);
+		btn.SetVisible(mMenusVisible);
 		AddWidget(btn);
+	}
+
+	void ShowMenuButtons()
+	{
+		if (mMenusVisible)
+			return;
+
+		mMenusVisible = true;
+		if (mMenuToggle != null)
+			mMenuToggle.SetVisible(false);
+		for (let btn in mButtons)
+			btn.SetVisible(true);
+		ResizeComponents();
+		MarkDirty();
+	}
+
+	void ToggleMenus()
+	{
+		if (mMenusVisible)
+		{
+			HideMenus();
+			return;
+		}
+
+		if (mButtons.Count > 0)
+		{
+			// Opens the first menu (File) and makes the menu buttons visible
+			ShowMenu(mButtons[0]);
+		}
+	}
+
+	public void HideMenus()
+	{
+		if (!mMenusVisible)
+			return;
+
+		mMenusVisible = false;
+		mPendingMenuHide = false;
+
+		for (let btn in mButtons)
+		{
+			if (btn.mMenuWidget != null)
+				btn.mMenuWidget.Close();
+			btn.SetVisible(false);
+		}
+
+		if (mMenuToggle != null)
+			mMenuToggle.SetVisible(true);
+		ResizeComponents();
+		MarkDirty();
 	}
 
 	public void ShowMenu(Button btn)
 	{
 		if (btn.mSysMenu.mChildren == null)
 			return;
+
+		ShowMenuButtons();
 
 		let menu = new Menu();
 		btn.mSysMenu.mOnMenuItemUpdate(btn.mSysMenu);
@@ -521,6 +607,8 @@ public class MenuBar : Widget
 		btn.mMenuWidget.mOnRemovedFromParent.Add(new (widget, prevParent, widgetWindow) =>
 			{
 				btn.mMenuWidget = null;
+				if (mMenusVisible)
+					mPendingMenuHide = true;
 			});
 		btn.mMenuWidget.SetFocus();
 	}
@@ -573,6 +661,9 @@ public class MenuBar : Widget
 	void ResizeComponents()
 	{
 		ScaleActionIcons();
+
+		if (mMenuToggle != null)
+			mMenuToggle.Resize(0, 0, mHeight, mHeight);
 
 		let font = DarkTheme.sDarkTheme.mSmallFont;
 		let padding = GS!(20);
@@ -631,9 +722,14 @@ public class MenuBar : Widget
 		{
 			// Menu buttons and window controls are interactive; everything else in the strip
 			// acts as the caption so the OS drags / double-click-maximizes natively.
-			for (let btn in mButtons)
-				if ((lx >= btn.mX) && (lx < btn.mX + btn.mWidth) && (ly >= btn.mY) && (ly < btn.mY + btn.mHeight))
-					return .NotHandled;
+			if (mMenusVisible)
+				for (let btn in mButtons)
+					if ((lx >= btn.mX) && (lx < btn.mX + btn.mWidth) && (ly >= btn.mY) && (ly < btn.mY + btn.mHeight))
+						return .NotHandled;
+			if ((mMenuToggle != null) && (mMenuToggle.mVisible) &&
+				(lx >= mMenuToggle.mX) && (lx < mMenuToggle.mX + mMenuToggle.mWidth) &&
+				(ly >= mMenuToggle.mY) && (ly < mMenuToggle.mY + mMenuToggle.mHeight))
+				return .NotHandled;
 			for (let actionButton in mActionButtons)
 				if ((lx >= actionButton.mX) && (lx < actionButton.mX + actionButton.mWidth) && (ly >= actionButton.mY) && (ly < actionButton.mY + actionButton.mHeight))
 					return .NotHandled;
@@ -650,6 +746,17 @@ public class MenuBar : Widget
 	public override void Update()
 	{
 		base.Update();
+
+		if (mPendingMenuHide)
+		{
+			mPendingMenuHide = false;
+			bool anyMenuOpen = false;
+			for (let btn in mButtons)
+				if (btn.mMenuWidget != null)
+					anyMenuOpen = true;
+			if (!anyMenuOpen)
+				HideMenus();
+		}
 
 		UpdateActionButtons();
 		if ((mWidgetWindow == null) || (!mWidgetWindow.mWindowFlags.HasFlag(.ClientDecorations)))
@@ -691,14 +798,29 @@ public class MenuBar : Widget
 		if ((mWidgetWindow == null) || (!mWidgetWindow.mWindowFlags.HasFlag(.ClientDecorations)))
 			return;
 
+		// Separate the action buttons from the window controls
+		if ((mActionButtons.Count > 0) && (mWindowButtons.Count > 0))
+		{
+			float separatorX = mWidth - GS!(46) * mWindowButtons.Count - GS!(2);
+			float separatorMargin = GS!(5);
+			using (g.PushColor(Color.Mult(DarkTheme.COLOR_TEXT, Color.Get(0.20f))))
+				g.FillRect(separatorX, separatorMargin, GS!(1), mHeight - separatorMargin * 2);
+		}
+
 		// Window title, centered in the space the menu buttons and window controls don't use
 		let title = mWidgetWindow.mTitle;
 		if (!String.IsNullOrEmpty(title))
 		{
 			float rightInset = mWindowButtons.Count * GS!(46) + mActionButtons.Count * GS!(32) + GS!(4);
 			float leftInset = 0;
-			for (let btn in mButtons)
-				leftInset = Math.Max(leftInset, btn.mX + btn.mWidth);
+			if (mMenusVisible)
+			{
+				for (let btn in mButtons)
+					if (btn.mVisible)
+						leftInset = Math.Max(leftInset, btn.mX + btn.mWidth);
+			}
+			else if (mMenuToggle != null)
+				leftInset = mMenuToggle.mX + mMenuToggle.mWidth;
 			leftInset += GS!(8);
 
 			float titleWidth = mWidth - leftInset - rightInset - GS!(8);
