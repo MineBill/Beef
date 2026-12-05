@@ -497,6 +497,11 @@ namespace Beefy.theme.dark
 		public override void RehupScale(float oldScale, float newScale)
 		{
 			base.RehupScale(oldScale, newScale);
+
+			if (mTextColors == sDefaultColors)
+				sDefaultColors[0] = DarkTheme.COLOR_TEXT;
+			mHiliteColor = DarkTheme.COLOR_TEXT_SELECTED;
+
 			Utils.RoundScale(ref mTabSize, newScale / oldScale);
 			SetFont(mFont, mCharWidth != -1, mAllowVirtualCursor);
 			mContentChanged = true; // Defer calling of RecalcSize

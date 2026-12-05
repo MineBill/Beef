@@ -28,6 +28,9 @@ namespace IDE.ui
 			base.RehupScale(oldScale, newScale);
 			if (mLabelOffset != 0)
 				mLabelOffset = GS!(-16);
+
+			mFocusColor = gApp.mSettings.mUISettings.mColors.mWorkspaceDisabledText;
+			mSelectColor = gApp.mSettings.mUISettings.mColors.mWorkspaceDisabledText;
 		}
 
         protected override float GetLabelOffset()

@@ -396,6 +396,8 @@ namespace Beefy.theme.dark
 		public static int32 sSrcImgUnitSize = 20;
 		public static int32 sUnitSize = 20;
 		public static float sMenuBarPading = GS!(4);
+		// Family name for the IDE's UI fonts. Set from UI settings before a theme rehup.
+		public static String sUIFont = new .("Segoe UI") ~ delete _;
 
 		// Procedural surface styling, replacing the stretchable parts of the UI atlas. Widgets read these
 		// directly at draw time, so a theme change only needs a repaint. Settings.Colors drives them.
@@ -423,6 +425,7 @@ namespace Beefy.theme.dark
         public static DarkTheme sDarkTheme ~ delete _;
         Image mThemeImage;
         Image mThemeImage2X;
+        float mIconImageScale = -1;
         Image[] mImages2X = new Image[(int32)Enum.GetCount<ImageIdx>()] ~ delete _;
         public Image[] mImages = new Image[(int32)Enum.GetCount<ImageIdx>()] ~ delete _;
 		
@@ -555,8 +558,6 @@ namespace Beefy.theme.dark
 
 			if (mThemeImage != null)
 			{
-				delete mIconError;
-				delete mIconWarning;
 				delete mThemeImage;
 				delete mTreeArrow;
 				delete mWindowTopImage;
@@ -584,9 +585,14 @@ namespace Beefy.theme.dark
 			if (!mUIFileNames[scaleIdx].IsEmpty)
 				fileName.Set(mUIFileNames[scaleIdx]);
 
-			mIconError = LoadSizedImage("IconError");
-			mIconWarning = LoadSizedImage("IconWarning");
-			mThemeImage = Image.LoadFromFile(fileName, .FatalError);
+			if ((mIconError == null) || (mIconImageScale != sScale))
+			{
+				delete mIconError;
+				delete mIconWarning;
+				mIconError = LoadSizedImage("IconError");
+				mIconWarning = LoadSizedImage("IconWarning");
+				mIconImageScale = sScale;
+			}			mThemeImage = Image.LoadFromFile(fileName, .FatalError);
 			if (mThemeImage == null)
 			{
 				// Fail (just crashes now)
@@ -608,26 +614,31 @@ namespace Beefy.theme.dark
 			//mIconWarning.Scale(sScale);
 			mTreeArrow.SetDrawSize((int)(18 * sScale), (int)(18 * sScale));
 
+			StringView uiFontName = sUIFont;
+			if (uiFontName.IsEmpty)
+				uiFontName = "Segoe UI";
+
 			mHeaderFont.Dispose(true);
 			/*mHeaderFont.Load(StringAppend!(tempStr, BFApp.sApp.mInstallDir, "fonts/segoeui.ttf"), 11.7f * sScale); //8.8
 			mHeaderFont.AddAlternate(scope String(BFApp.sApp.mInstallDir, "fonts/segoeui.ttf"), 11.7f * sScale);
 			mHeaderFont.AddAlternate(scope String(BFApp.sApp.mInstallDir, "fonts/seguisym.ttf"), 11.7f * sScale);
 			mHeaderFont.AddAlternate(scope String(BFApp.sApp.mInstallDir, "fonts/seguihis.ttf"), 11.7f * sScale);*/
 
-			mHeaderFont.Load("Segoe UI", 11.7f * sScale); //8.8
+			mHeaderFont.Load(uiFontName, 11.7f * sScale); //8.8
 			mHeaderFont.AddAlternate("Segoe UI Symbol", 11.7f * sScale).IgnoreError();
 			mHeaderFont.AddAlternate("Segoe UI Historic", 11.7f * sScale).IgnoreError();
 			mHeaderFont.AddAlternate("Segoe UI Emoji", 11.7f * sScale).IgnoreError();
 
 			mSmallFont.Dispose(true);
-			mSmallFont.Load("Segoe UI", 12.8f * sScale); // 10.0
+			mSmallFont.Load(uiFontName, 12.8f * sScale); // 10.0
 			mSmallFont.AddAlternate("Segoe UI Symbol", 12.8f * sScale).IgnoreError();
 			mSmallFont.AddAlternate("Segoe UI Historic", 12.8f * sScale).IgnoreError();
 			mSmallFont.AddAlternate("Segoe UI Emoji", 12.8f * sScale).IgnoreError();
 
 			mSmallBoldFont.Dispose(true);
-			mSmallBoldFont.Dispose(true);
-			mSmallBoldFont.Load("Segoe UI Bold", 12.8f * sScale); // 10.0
+			StringView uiBoldFontName = scope $"{uiFontName} Bold";
+			if (!mSmallBoldFont.Load(uiBoldFontName, 12.8f * sScale))
+				mSmallBoldFont.Load(uiFontName, 12.8f * sScale);
 			mSmallBoldFont.AddAlternate("Segoe UI Symbol", 12.8f * sScale).IgnoreError();
 			mSmallBoldFont.AddAlternate("Segoe UI Historic", 12.8f * sScale).IgnoreError();
 			mSmallBoldFont.AddAlternate("Segoe UI Emoji", 12.8f * sScale).IgnoreError();

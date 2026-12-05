@@ -40,6 +40,15 @@ namespace IDE.ui
 				}
 			}
 		}
+
+		public override void RehupScale(float oldScale, float newScale)
+		{
+			base.RehupScale(oldScale, newScale);
+
+			mTextColor = DarkTheme.COLOR_TEXT;
+			if ((mBreakpoint != null) && (!mBreakpoint.IsBound()))
+				mTextColor = (0x00FFFFFF & DarkTheme.COLOR_TEXT) | 0x80000000;
+		}
     }
 
     public class BreakpointListView : IDEListView

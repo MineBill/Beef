@@ -109,6 +109,8 @@ namespace Beefy.theme.dark
         public uint32? mTextColor;
         public uint32 mFocusColor = DarkTheme.COLOR_MENU_FOCUSED;
         public uint32 mSelectColor = DarkTheme.COLOR_MENU_SELECTED;
+        uint32 mLastThemeFocusColor = DarkTheme.COLOR_MENU_FOCUSED;
+        uint32 mLastThemeSelectColor = DarkTheme.COLOR_MENU_SELECTED;
         public float mTextAreaLengthOffset;
 		// Space kept clear at the cell's right (eg for buttons): a longer label ends in an ellipsis before it.
 		public float mLabelRightInset;
@@ -229,8 +231,15 @@ namespace Beefy.theme.dark
 					child.RehupScale(oldScale, newScale);
 			}
 
-			mFocusColor = DarkTheme.COLOR_MENU_FOCUSED;
-			mSelectColor = DarkTheme.COLOR_MENU_SELECTED;
+			uint32 themeFocusColor = DarkTheme.COLOR_MENU_FOCUSED;
+			if (mFocusColor == mLastThemeFocusColor)
+				mFocusColor = themeFocusColor;
+			mLastThemeFocusColor = themeFocusColor;
+
+			uint32 themeSelectColor = DarkTheme.COLOR_MENU_SELECTED;
+			if (mSelectColor == mLastThemeSelectColor)
+				mSelectColor = themeSelectColor;
+			mLastThemeSelectColor = themeSelectColor;
 		}
 
         protected virtual float GetLabelOffset()
@@ -287,7 +296,7 @@ namespace Beefy.theme.dark
 
             DarkListView listView = (DarkListView)mListView;
             float labelOfs = GetLabelOffset();
-            float labelX = labelOfs + ((mColumnIdx == 0) ? ((DarkListView)mListView).mLabelX : GS!(6));
+            float labelX = labelOfs + ((mColumnIdx == 0) ? ((DarkListView)mListView).mLabelX : GS!(120));
             DarkListView darkListView = (DarkListView)listView;
             g.SetFont(mIsBold ? darkListView.mBoldFont : darkListView.mFont);
 
@@ -1340,6 +1349,9 @@ namespace Beefy.theme.dark
 				Utils.RoundScale(ref column.mMaxWidth, valScale);
 			}
 
+			mFont = DarkTheme.sDarkTheme.mSmallFont;
+			mBoldFont = DarkTheme.sDarkTheme.mSmallBoldFont;
+			mGridLinesColor = DarkTheme.COLOR_GRID;
 			mListSizeDirty = true;
 			mIconX *= valScale;
 			mScrollbarInsets.Scale(valScale);

@@ -758,6 +758,38 @@ namespace IDE.ui
 			propPage.mHasChanges = false;
 		}
 
+		protected void RefreshThemeColors(PropPage propPage)
+		{
+			if ((propPage == null) || (propPage.mPropertiesListView == null))
+				return;
+
+			propPage.mPropertiesListView.GetRoot().WithItems(scope (listViewItem) =>
+				{
+					let darkItem = listViewItem as DarkListViewItem;
+					if (darkItem == null)
+						return;
+
+					if (darkItem.mIsBold)
+						darkItem.mTextColor = Color.Mult(DarkTheme.COLOR_TEXT, cHeaderColor);
+					darkItem.mFocusColor = Color.Mult(DarkTheme.COLOR_TEXT, 0xFFA0A0A0);
+					darkItem.MarkDirty();
+				});
+
+			for (var propEntries in propPage.mPropEntries.Values)
+				UpdatePropertyValue(propEntries);
+		}
+
+		protected virtual void RefreshThemeColors()
+		{
+			RefreshThemeColors(mPropPage);
+		}
+
+		public override void RehupScale(float oldScale, float newScale)
+		{
+			base.RehupScale(oldScale, newScale);
+			RefreshThemeColors();
+		}
+
         protected virtual bool ApplyChanges()
         {
             return true;

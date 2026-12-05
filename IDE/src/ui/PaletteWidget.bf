@@ -40,6 +40,16 @@ namespace IDE.ui
 			mEditHeight = GS!(24);
 		}
 
+		public override void RehupScale(float oldScale, float newScale)
+		{
+			base.RehupScale(oldScale, newScale);
+			mPadding = GS!(8);
+			mRowHeight = DarkTheme.sDarkTheme.mSmallFont.GetLineSpacing() + GS!(2);
+			mEditHeight = GS!(24);
+			if (mEditWidget != null)
+				mEditWidget.Resize(mPadding, mPadding, mWidth - mPadding * 2, mEditHeight);
+		}
+
 		// ---- Subclass interface ----
 
 		// Fills mEntries with the results for the trimmed query.

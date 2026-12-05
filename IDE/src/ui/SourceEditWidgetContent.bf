@@ -913,6 +913,8 @@ namespace IDE.ui
 		public override void RehupScale(float oldScale, float newScale)
 		{
 			base.RehupScale(oldScale, newScale);
+			mHiliteColor = gApp.mSettings.mUISettings.mColors.mCodeHilite;
+			mUnfocusedHiliteColor = gApp.mSettings.mUISettings.mColors.mCodeHiliteUnfocused;
 			mWantsTabsAsSpaces = gApp.mSettings.mEditorSettings.mTabsOrSpaces == .Spaces;
 			mTabLength = gApp.mSettings.mEditorSettings.mTabSize;
 			mTabSize = mFont.GetWidth(scope String(' ', gApp.mSettings.mEditorSettings.mTabSize));

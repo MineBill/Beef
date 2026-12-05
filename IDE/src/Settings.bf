@@ -592,6 +592,7 @@ namespace IDE
 
 			public Colors mColors = new .() ~ delete _;
 			public float mScale = 100;
+			public String mFont = new .("Segoe UI") ~ delete _;
 			public InsertNewTabsKind mInsertNewTabs = .LeftOfExistingTabs;
 			public List<String> mTheme = new .() ~ DeleteContainerAndItems!(_);
 			public bool mShowStartupPanel = true;
@@ -601,6 +602,7 @@ namespace IDE
 				DeleteAndNullify!(mColors);
 				mColors = new .();
 				mScale = 100;
+				mFont.Set("Segoe UI");
 				mInsertNewTabs = .LeftOfExistingTabs;
 				ClearAndDeleteItems(mTheme);
 				mShowStartupPanel = true;
@@ -613,6 +615,8 @@ namespace IDE
 
 				if (DarkTheme.sDarkTheme == null)
 					return;
+
+				DarkTheme.sUIFont.Set(mFont);
 
 				for (int scale < 3)
 					DarkTheme.sDarkTheme.mUIFileNames[scale].Clear();
@@ -747,6 +751,7 @@ namespace IDE
 			public void Serialize(StructuredData sd)
 			{
 				sd.Add("Scale", mScale);
+				sd.Add("Font", mFont);
 				using (sd.CreateArray("Theme"))
 				{
 					for (let str in mTheme)
@@ -759,6 +764,7 @@ namespace IDE
 			public void Deserialize(StructuredData sd)
 			{
 				sd.Get("Scale", ref mScale);
+				sd.Get("Font", mFont);
 				ClearAndDeleteItems(mTheme);
 				for (sd.Enumerate("Theme"))
 				{
@@ -1608,6 +1614,8 @@ namespace IDE
 					ewc.mBlockCursor = gApp.mSettings.mEditorSettings.mBlockCursor;
 					ewc.mAnimateCursor = gApp.mSettings.mEditorSettings.mAnimateCursor;
 					ewc.mLineHeightScale = gApp.mSettings.mEditorSettings.mLineHeightScale;
+					ewc.mHiliteColor = gApp.mSettings.mUISettings.mColors.mCodeHilite;
+					ewc.mUnfocusedHiliteColor = gApp.mSettings.mUISettings.mColors.mCodeHiliteUnfocused;
 					ewc.RehupLineCoords();
 				}
 

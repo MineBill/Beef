@@ -81,11 +81,26 @@ namespace IDE.ui
 			category.mTextColor = Color.Mult(DarkTheme.COLOR_TEXT, cHeaderColor);
 
 			AddPropertiesItem(category, "Scale", "mScale");
+			AddFontProperty(category, "mFont");
 			AddPropertiesItem(category, "Theme", "mTheme");
 			AddPropertiesItem(category, "Insert New Tabs", "mInsertNewTabs");
 			AddPropertiesItem(category, "Show Startup Panel", "mShowStartupPanel");
 
 			category.Open(true, true);
+		}
+
+		void AddFontProperty(DarkListViewItem category, String propName)
+		{
+			var fontFamilies = new List<String>();
+			Font.GetFontFamilies(fontFamilies);
+			String[] fontOptions = new String[fontFamilies.Count];
+			for (int32 i = 0; i < fontFamilies.Count; i++)
+				fontOptions[i] = new String(fontFamilies[i]);
+			AddPropertiesItem(category, "Font", propName, fontOptions);
+			for (let fontOption in fontOptions)
+				delete fontOption;
+			delete fontOptions;
+			DeleteContainerAndItems!(fontFamilies);
 		}
 
 		void PopulateEditorOptions()
@@ -97,17 +112,7 @@ namespace IDE.ui
 			category.mIsBold = true;
 			category.mTextColor = Color.Mult(DarkTheme.COLOR_TEXT, cHeaderColor);
 
-			var fontFamilies = new List<String>();
-			Font.GetFontFamilies(fontFamilies);
-			String[] fontOptions = new String[fontFamilies.Count];
-			for (int32 i = 0; i < fontFamilies.Count; i++)
-				fontOptions[i] = new String(fontFamilies[i]);
-			AddPropertiesItem(category, "Font", "mFont", fontOptions);
-			for (let fontOption in fontOptions)
-				delete fontOption;
-			delete fontOptions;
-			DeleteContainerAndItems!(fontFamilies);
-
+			AddFontProperty(category, "mFont");
 			AddPropertiesItem(category, "Font Size", "mFontSize");
 			AddPropertiesItem(category, "Subpixel Text", "mSubpixelFonts");
 			AddPropertiesItem(category, "Line Height Scale", "mLineHeightScale", null, .Percent);
@@ -509,6 +514,12 @@ namespace IDE.ui
 			}
 
 		    return true;
+		}
+
+		protected override void RefreshThemeColors()
+		{
+			for (var propPage in mPropPages)
+				RefreshThemeColors(propPage);
 		}
 
 		public override void CalcSize()

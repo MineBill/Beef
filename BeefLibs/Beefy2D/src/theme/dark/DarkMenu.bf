@@ -276,6 +276,15 @@ namespace Beefy.theme.dark
             mPopupInsets.Set(GS!(2), GS!(2), GS!(10), GS!(10));
         }
 
+		public override void RehupScale(float oldScale, float newScale)
+		{
+			base.RehupScale(oldScale, newScale);
+			mFont = DarkTheme.sDarkTheme.mSmallFont;
+			mBoldFont = DarkTheme.sDarkTheme.mSmallBoldFont;
+			mItemSpacing = mFont.GetLineSpacing();
+			mPopupInsets.Set(GS!(2), GS!(2), GS!(10), GS!(10));
+		}
+
 		public static KeyCode GetMenuKey(StringView label)
 		{
 			int andPos = label.IndexOf('&');
