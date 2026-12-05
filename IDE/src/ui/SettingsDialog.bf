@@ -96,7 +96,18 @@ namespace IDE.ui
 			var (category, propEntry) = AddPropertiesItem(root, "General");
 			category.mIsBold = true;
 			category.mTextColor = Color.Mult(DarkTheme.COLOR_TEXT, cHeaderColor);
-			AddPropertiesItem(category, "Font", "mFonts");
+
+			var fontFamilies = new List<String>();
+			Font.GetFontFamilies(fontFamilies);
+			String[] fontOptions = new String[fontFamilies.Count];
+			for (int32 i = 0; i < fontFamilies.Count; i++)
+				fontOptions[i] = new String(fontFamilies[i]);
+			AddPropertiesItem(category, "Font", "mFont", fontOptions);
+			for (let fontOption in fontOptions)
+				delete fontOption;
+			delete fontOptions;
+			DeleteContainerAndItems!(fontFamilies);
+
 			AddPropertiesItem(category, "Font Size", "mFontSize");
 			AddPropertiesItem(category, "Subpixel Text", "mSubpixelFonts");
 			AddPropertiesItem(category, "Line Height Scale", "mLineHeightScale", null, .Percent);

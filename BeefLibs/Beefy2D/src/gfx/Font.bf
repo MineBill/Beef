@@ -160,6 +160,8 @@ namespace Beefy.gfx
 
 		static Dictionary<String, String> sFontNameMap ~ DeleteDictionaryAndKeysAndValues!(_);
 		static Dictionary<String, String> sFontFailMap ~ DeleteDictionaryAndKeysAndValues!(_);
+		// Unique family names discovered alongside sFontNameMap, sorted for display in font pickers.
+		static List<String> sFontFamilies ~ DeleteContainerAndItems!(_);
 		static Monitor sMonitor = new .() ~ delete _;
 
 		// Whether newly-loaded fonts rasterize with subpixel (LCD/RGB) antialiasing. The display's subpixel
@@ -840,6 +842,32 @@ namespace Beefy.gfx
 #endif
 
 				PopulateFontNameMap(faceInfos);
+
+				var familySet = scope HashSet<String>();
+				for (let face in faceInfos)
+					if ((face.mFamily != null) && (!face.mFamily.IsEmpty))
+						familySet.Add(face.mFamily);
+
+				DeleteContainerAndItems!(sFontFamilies);
+				sFontFamilies = new .();
+				for (let family in familySet)
+					sFontFamilies.Add(new String(family));
+				sFontFamilies.Sort(scope (a, b) => String.Compare(a, b, true));
+			}
+		}
+
+		// Appends every uniquely discovered font family name (from the OS font registry on Windows,
+		// or fontconfig/directories on Linux) to outFamilies, sorted case-insensitively.
+		public static void GetFontFamilies(List<String> outFamilies)
+		{
+			using (sMonitor.Enter())
+			{
+				if (sFontNameMap == null)
+					BuildFontNameCache();
+
+				if (sFontFamilies != null)
+					for (let family in sFontFamilies)
+						outFamilies.Add(new String(family));
 			}
 		}
 
@@ -849,6 +877,8 @@ namespace Beefy.gfx
 			{
 				DeleteDictionaryAndKeysAndValues!(sFontNameMap);
 				sFontNameMap = null;
+				DeleteContainerAndItems!(sFontFamilies);
+				sFontFamilies = null;
 			}
 		}
 

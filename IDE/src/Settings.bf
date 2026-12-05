@@ -807,7 +807,7 @@ namespace IDE
 				Build
 			}
 
-			public List<String> mFonts = new .() ~ DeleteContainerAndItems!(_);
+			public String mFont = new .() ~ delete _;
 			public float mFontSize = 12;
 			// Subpixel (LCD/RGB) antialiasing. Only Windows's default subpixel order is assumed; elsewhere
 			// grayscale is the safe default.
@@ -847,11 +847,7 @@ namespace IDE
 
 			public void Serialize(StructuredData sd)
 			{
-				using (sd.CreateArray("Fonts"))
-				{
-					for (let str in mFonts)
-						sd.Add(str);
-				}
+				sd.Add("Font", mFont);
 				sd.Add("FontSize", mFontSize);
 				sd.Add("SubpixelFonts", mSubpixelFonts);
 				sd.Add("LineHeightScale", mLineHeightScale);
@@ -884,13 +880,22 @@ namespace IDE
 
 			public void Deserialize(StructuredData sd)
 			{
-				ClearAndDeleteItems(mFonts);
-				for (sd.Enumerate("Fonts"))
+				if (sd.Get("Font") == null)
 				{
-					var str = new String();
-					sd.GetCurString(str);
-					mFonts.Add(str);
+					// Legacy settings stored an ordered fallback list; keep the primary (non-optional) entry.
+					for (sd.Enumerate("Fonts"))
+					{
+						var str = scope String();
+						sd.GetCurString(str);
+						if ((!str.IsEmpty) && (!str.StartsWith("?")))
+						{
+							mFont.Set(str);
+							break;
+						}
+					}
 				}
+				else
+					sd.Get("Font", mFont);
 				sd.Get("UIScale", ref gApp.mSettings.mUISettings.mScale); // Legacy
 				sd.Get("FontSize", ref mFontSize);
 				sd.Get("SubpixelFonts", ref mSubpixelFonts);
@@ -924,11 +929,7 @@ namespace IDE
 
 			public void SetDefaults()
 			{
-				mFonts.Add(new String("fonts/SourceCodePro-Regular.ttf"));
-				mFonts.Add(new String("Segoe UI"));
-				mFonts.Add(new String("?Segoe UI Symbol"));
-				mFonts.Add(new String("?Segoe UI Historic"));
-				mFonts.Add(new String("?Segoe UI Emoji"));
+				mFont.Set("fonts/SourceCodePro-Regular.ttf");
 			}
 
 			public void Apply()

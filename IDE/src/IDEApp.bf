@@ -14180,29 +14180,15 @@ namespace IDE
 				err.AppendF("Failed to load font '{}'", name);
 			}
 
-			bool isFirstFont = true;
-			for (var fontName in mSettings.mEditorSettings.mFonts)
-				FontLoop:
-				{
-					bool isOptional;
-					if (isOptional = fontName.StartsWith("?"))
-						fontName = scope:FontLoop String(fontName, "?".Length);
+			StringView fontName = mSettings.mEditorSettings.mFont;
+			if (fontName.StartsWith("?"))
+				fontName = fontName.Substring(1);
 
-					if (isFirstFont)
-					{
-						mTinyCodeFont.Dispose(true);
-						isFirstFont = !mTinyCodeFont.Load(fontName, tinyFontSize);
-						mCodeFont.Dispose(true);
-						if (!mCodeFont.Load(fontName, fontSize))
-							FontFail(fontName);
-					}
-					else
-					{
-						mTinyCodeFont.AddAlternate(fontName, tinyFontSize).IgnoreError();
-						if ((mCodeFont.AddAlternate(fontName, fontSize) case .Err) && (!isOptional))
-							FontFail(fontName);
-					}
-				}
+			mTinyCodeFont.Dispose(true);
+			mCodeFont.Dispose(true);
+			mTinyCodeFont.Load(fontName, tinyFontSize);
+			if (!mCodeFont.Load(fontName, fontSize))
+				FontFail(fontName);
 
 			if (mCodeFont.GetHeight() == 0)
 			{

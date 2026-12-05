@@ -1495,10 +1495,15 @@ namespace IDE.ui
             else if (propEntry.mOptionValues != null)
             {
                 int32 idx = 0;
-                if (curVariantType == typeof(bool))
+                if (curVariantType == typeof(String))
+				{
+					valueItem.Label = propEntry.mCurValue.Get<String>();
+				}
+				else if (curVariantType == typeof(bool))
 				{
                     if (propEntry.mCurValue.Get<bool>())
                         idx = 1;
+					valueItem.Label = propEntry.mOptionValues[idx];
 				}
 				else if (curVariantType.IsEnum)
     			{
@@ -1506,8 +1511,8 @@ namespace IDE.ui
 					int64 val = 0;
 					Internal.MemCpy(&val, propEntry.mCurValue.GetValueData(), curVariantType.Size);
 					idx = (int32)val;
+					valueItem.Label = propEntry.mOptionValues[idx];
 				}
-                valueItem.Label = propEntry.mOptionValues[idx];
             }
 			else if (curVariantType == typeof(List<KeyState>))
 			{
@@ -1735,6 +1740,10 @@ namespace IDE.ui
 					else if (valueType.IsEnum)
 					{
 						newVariant = Variant.Create(valueType, &i);
+					}
+					else if (valueType == typeof(String))
+					{
+						newVariant = Variant.Create(new String(propEntry.mOptionValues[i]), true);
 					}
                         //newVariant = Variant.Create(!propEntry.mCurValue.Get<bool>());
                     menuItem.mOnMenuItemSelected.Add(new (evt) => { ChangeProperty(propEntries, newVariant); });
@@ -2030,7 +2039,7 @@ namespace IDE.ui
 					fieldType = ((SpecializedGenericType)fieldType).GetGenericArg(0);
 				}
 
-			    if ((fieldType.IsEnum) || (fieldType == typeof(bool)))
+			    if ((fieldType.IsEnum) || (fieldType == typeof(bool)) || (useOptionValues != null))
 			    {
 					if (propIdx == 0)
 					{
