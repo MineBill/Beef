@@ -31,6 +31,11 @@ namespace IDE.ui
 			mOpenOnDoubleClick = false;
 		}
 
+		protected override float GetLabelOffset()
+		{
+			return GS!(12);
+		}
+
 		public void Goto()
 		{
 			int useLine = mLine;
@@ -78,8 +83,10 @@ namespace IDE.ui
 			mStatus = new String();
 
 			mListView.InitScrollbars(true, true);
+			mListView.mLabelX = GS!(DarkTheme.sDarkTheme.GetImage(.Document).mWidth + 4);
 			mListView.mAllowMultiSelect = false;
 			mListView.AddColumn(400, "Results");
+			mListView.mChildIndent = GS!(25);
 			mListView.mOnItemMouseDown.Add(new (item, x, y, btnNum, btnCount) =>
 				{
 					if ((btnNum == 0) && (btnCount > 1))
@@ -343,6 +350,9 @@ namespace IDE.ui
 			if ((fileItem == null) || (!fileItem.mFilePath.Equals(fileName)))
 			{
 				fileItem = (FindResultItem)tab.mListView.GetRoot().CreateChildItem();
+				fileItem.mTextColor = DarkTheme.COLOR_TEXT_DISABLED;
+				fileItem.IconImageColor = DarkTheme.COLOR_TEXT_DISABLED;
+				fileItem.mSelfHeight = GS!(20);
 				fileItem.mIsFile = true;
 				fileItem.mFilePath = new String(fileName);
 				fileItem.mTab = tab;
@@ -354,6 +364,7 @@ namespace IDE.ui
 			}
 
 			var lineItem = (FindResultItem)fileItem.CreateChildItem();
+			fileItem.mSelfHeight = GS!(20);
 			lineItem.mIsFile = false;
 			lineItem.mFilePath = new String(fileName);
 			lineItem.mTab = tab;

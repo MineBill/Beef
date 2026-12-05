@@ -65,7 +65,8 @@ public enum ToolWindowIcon
 	Threads,
 	Profile,
 	Properties,
-	Bookmarks
+	Bookmarks,
+	AutoComplete
 }
 
 public class ToolWindow
@@ -128,6 +129,10 @@ public class ToolWindowDock : Widget
 	public ToolWindow mDraggingTool;
 	public ToolWindowCorner mDropCorner = .None;
 
+	Image[] mIconImages = new Image[(int32)Enum.GetCount<ToolWindowIcon>()] ~ delete _;
+	float mIconImageSize;
+	bool mIconImagesLoaded;
+
 	// Tool icon moves are applied on the next update so we never delete the dragged icon widget
 	//  while its own mouse event handlers are still running
 	ToolWindow mPendingMoveTool;
@@ -173,6 +178,9 @@ public class ToolWindowDock : Widget
 
 	public ~this()
 	{
+		for (var image in mIconImages)
+			delete image;
+
 		// Tool panels are owned by IDEApp - make sure they don't get deleted with our panes
 		for (var tool in mTools)
 		{
@@ -186,7 +194,7 @@ public class ToolWindowDock : Widget
 
 	public float GetStripWidth()
 	{
-		return GS!(26);
+		return GS!(32);
 	}
 
 	float GetSplitterSize()
@@ -657,13 +665,15 @@ public class ToolWindowDock : Widget
 				g.FillRect(x - iconSize * 0.5f - GS!(4), y - iconSize * 0.5f - GS!(4), iconSize + GS!(8), iconSize + GS!(8));
 			using (g.PushColor(0xFFFFFFFF)) // @Todo: Proper color
 				g.OutlineRect(x - iconSize * 0.5f - GS!(4), y - iconSize * 0.5f - GS!(4), iconSize + GS!(8), iconSize + GS!(8), GS!(1));
-			DrawIcon(g, mDraggingTool.mIcon, x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, 0xFFFFFFFF);
+			DrawToolIcon(g, mDraggingTool.mIcon, x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, 0xFFFFFFFF);
 		}
 	}
 
 	public override void RehupScale(float oldScale, float newScale)
 	{
 		base.RehupScale(oldScale, newScale);
+
+		mIconImagesLoaded = false;
 
 		// Panels which are currently closed are not in our widget tree, so scale them manually
 		for (var tool in mTools)
@@ -740,6 +750,72 @@ public class ToolWindowDock : Widget
 		mRightStrip.Refresh();
 		Layout();
 		return true;
+	}
+
+	public static StringView GetIconFileName(ToolWindowIcon icon)
+	{
+		switch (icon)
+		{
+		case .Workspace: return "images/MaterialSymbolsFolderRounded.svg";
+		case .ClassView: return "images/MaterialSymbolsAccountTreeRounded.svg";
+		case .Output: return "images/MaterialSymbolsOutput.svg";
+		case .Terminal: return "images/MaterialSymbolsTerminalRounded.svg";
+		case .Console: return "images/MaterialSymbolsTerminal2Rounded.svg";
+		case .Immediate: return "images/MaterialSymbolsPlayArrowOutlineRounded.svg";
+		case .FindResults: return "images/MaterialSymbolsSearchRounded.svg";
+		case .Memory: return "images/MaterialSymbolsMemoryAltOutlineRounded.svg";
+		case .CallStack: return "images/MaterialSymbolsStacksRounded.svg";
+		case .Errors: return "images/MaterialSymbolsWarningOutlineRounded.svg";
+		case .AutoComplete: return "images/CooliconsFileText.svg";
+		default: return .();
+		}
+	}
+
+	public void EnsureToolIcons()
+	{
+		float iconSize = GS!(16);
+		if (mIconImagesLoaded && (mIconImageSize == iconSize))
+			return;
+
+		mIconImagesLoaded = true;
+		mIconImageSize = iconSize;
+
+		for (int32 i = 0; i < mIconImages.Count; i++)
+		{
+			delete mIconImages[i];
+			mIconImages[i] = null;
+		}
+
+		for (int32 i = 0; i < mIconImages.Count; i++)
+		{
+			let fileName = GetIconFileName((ToolWindowIcon)i);
+			if (fileName.IsEmpty)
+				continue;
+
+			let path = scope String()..Append(BFApp.sApp.mInstallDir, fileName);
+			let image = Image.LoadFromFile(path);
+			if (image == null)
+				continue;
+
+			if (image.mSrcWidth > 0)
+				image.Scale(iconSize / image.mSrcWidth);
+			mIconImages[i] = image;
+		}
+	}
+
+	public void DrawToolIcon(Graphics g, ToolWindowIcon icon, float x, float y, float size, Color color)
+	{
+		EnsureToolIcons();
+
+		let image = mIconImages[(int32)icon];
+		if (image == null)
+		{
+			DrawIcon(g, icon, x, y, size, color);
+			return;
+		}
+
+		using (g.PushColor(color))
+			g.Draw(image, x + (size - image.mWidth) * 0.5f, y + (size - image.mHeight) * 0.5f);
 	}
 
 	// @Todo: This entire thing needs to go..
@@ -893,6 +969,14 @@ public class ToolWindowDock : Widget
 					g.DrawLine(x + 5 * u, y + 17 * u, x + 10 * u, y + 12 * u, 1.5f * u);
 					g.DrawLine(x + 10 * u, y + 12 * u, x + 15 * u, y + 17 * u, 1.5f * u);
 				}
+			case .AutoComplete:
+				{
+					// Document with text lines
+					g.OutlineRect(x + 4 * u, y + 2 * u, 12 * u, 16 * u, 1.5f * u);
+					g.FillRect(x + 7 * u, y + 6 * u, 6 * u, 1.5f * u);
+					g.FillRect(x + 7 * u, y + 10 * u, 6 * u, 1.5f * u);
+					g.FillRect(x + 7 * u, y + 14 * u, 4 * u, 1.5f * u);
+				}
 			}
 		}
 	}
@@ -1018,34 +1102,35 @@ public class ToolIconButton : Widget, IDragInterface
 
 	public override void Draw(Graphics g)
 	{
+		let padding = GS!(2);
 		if (mTool.mIsOpen)
 		{
 			let active = mMouseOver || mMouseDown;
-			using (g.PushColor(active ? DarkTheme.COLOR_BUTTON_HOVER : DarkTheme.COLOR_BUTTON))
-				g.FillRect(0, 0, mWidth, mHeight);
+			using (g.PushColor(active ? DarkTheme.COLOR_SURFACE_HOVER : DarkTheme.COLOR_SURFACE))
+				g.FillRoundedRect(padding, 0, mWidth - padding * 2, mHeight, 6);
 			using (g.PushColor(DarkTheme.COLOR_SELECTED_OUTLINE))
 			{
 				let corner = mTool.mCorner;
 				let width = GS!(4);
 				if (corner == .BottomRight || corner == .TopRight)
-					g.FillRect(0, 0, width, mHeight);
+					g.FillRoundedRect(0, 0, width, mHeight, 6);
 				else
-					g.FillRect(mWidth - width, 0, width, mHeight);
+					g.FillRoundedRect(mWidth - width, 0, width, mHeight, 6);
 			}
 		}
 		else if (mMouseOver)
 		{
 			using (g.PushColor(0x22AAAAAA))
-				g.FillRect(0, 0, mWidth, mHeight);
+				g.FillRoundedRect(padding, 0, mWidth - padding * 2, mHeight, 6);
 		}
 
 		float iconSize = GS!(15);
 		float iconX = (mWidth - iconSize) * 0.5f;
 		float iconY = (mHeight - iconSize) * 0.5f;
 		if (mTool.mIsOpen)
-			ToolWindowDock.DrawIcon(g, mTool.mIcon, iconX, iconY, iconSize, DarkTheme.COLOR_TEXT);
+			mDock.DrawToolIcon(g, mTool.mIcon, iconX, iconY, iconSize, DarkTheme.COLOR_TEXT);
 		else
-			ToolWindowDock.DrawIcon(g, mTool.mIcon, iconX, iconY, iconSize, DarkTheme.COLOR_TEXT_DISABLED);
+			mDock.DrawToolIcon(g, mTool.mIcon, iconX, iconY, iconSize, DarkTheme.COLOR_TEXT_DISABLED);
 	}
 
 	public override void MouseDown(float x, float y, int32 btn, int32 btnCount)
@@ -1177,9 +1262,14 @@ public class ToolWindowPane : Widget
 
 		float headerHeight = Math.Min(mHeaderHeight, mHeight);
 
+		float iconSize = GS!(14);
+		float iconX = GS!(6);
+		mDock.DrawToolIcon(g, mTool.mIcon, iconX, (headerHeight - iconSize) * 0.5f, iconSize, DarkTheme.COLOR_TEXT);
+
+		float labelX = iconX + iconSize + GS!(6);
 		g.SetFont(DarkTheme.sDarkTheme.mSmallFont);
 		using (g.PushColor(DarkTheme.COLOR_TEXT))
-			g.DrawString(mTool.mLabel, GS!(8), (headerHeight - g.mFont.GetLineSpacing()) * 0.5f, .Left, mWidth - GS!(30), .Ellipsis);
+			g.DrawString(mTool.mLabel, labelX, (headerHeight - g.mFont.GetLineSpacing()) * 0.5f, .Left, mWidth - labelX - GS!(24), .Ellipsis);
 
 		using (g.PushColor(DarkTheme.COLOR_BKG))
 			g.FillRect(0, headerHeight - GS!(1), mWidth, GS!(1));

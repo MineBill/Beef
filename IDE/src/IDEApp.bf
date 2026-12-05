@@ -13725,7 +13725,7 @@ namespace IDE
 			mToolWindowDock.RegisterTool("Modules", "Modules", .Modules, .BottomRight, mModulePanel);
 			mToolWindowDock.RegisterTool("Threads", "Threads", .Threads, .BottomRight, mThreadPanel);
 			mToolWindowDock.RegisterTool("Profile", "Profile", .Profile, .BottomRight, mProfilePanel);
-			mToolWindowDock.RegisterTool("Autocomplete", "Autocomplete", .Immediate, .BottomRight, mAutoCompletePanel);
+			mToolWindowDock.RegisterTool("Autocomplete", "Autocomplete", .AutoComplete, .BottomRight, mAutoCompletePanel);
 		}
 
 		public override void Init()
