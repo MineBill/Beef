@@ -113,10 +113,6 @@ namespace IDE.ui
 
         void ResizeComponents()
         {
-			int btnLeft = GS!(380);
-            mConfigComboBox.Resize(mWidth - btnLeft, GS!(0), GS!(120), GS!(24));
-            mPlatformComboBox.Resize(mWidth - btnLeft - GS!(120), GS!(0), GS!(120), GS!(24));
-
 			if (mCancelButton != null)
 				mCancelButton.Resize(GS!(546), 0, GS!(20), GS!(20));
 

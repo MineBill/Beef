@@ -199,13 +199,48 @@ public class MenuBar : Widget
 		}
 	}
 
+	public class LaunchProfileButton : ButtonWidget
+	{
+		public MenuBar mMenuBar;
+
+		public override void Draw(Graphics g)
+		{
+			if (mMouseOver || mMouseDown)
+			{
+				using (g.PushColor(Color.Mult(DarkTheme.COLOR_TEXT, Color.Get(mMouseDown ? 0.16f : 0.08f))))
+					g.FillRoundedRect(DarkTheme.sMenuBarPading, DarkTheme.sMenuBarPading, mWidth - DarkTheme.sMenuBarPading * 2, mHeight - DarkTheme.sMenuBarPading * 2, 4);
+			}
+
+			float chevronSize = GS!(4);
+			float leftPad = GS!(10);
+			float rightPad = GS!(10);
+
+			g.SetFont(DarkTheme.sDarkTheme.mSmallFont);
+			using (g.PushColor(DarkTheme.COLOR_TEXT))
+			{
+				float textWidth = Math.Max(0, mWidth - leftPad - rightPad - chevronSize * 3);
+				g.DrawString(mMenuBar.GetLaunchProfileLabel(), leftPad, (mHeight - g.mFont.GetLineSpacing()) * 0.5f, .Left, textWidth, .Ellipsis);
+
+				float cx = mWidth - rightPad - chevronSize;
+				float cy = mHeight * 0.5f;
+				g.DrawLine(cx - chevronSize, cy - chevronSize * 0.5f, cx, cy + chevronSize * 0.5f, GS!(1));
+				g.DrawLine(cx, cy + chevronSize * 0.5f, cx + chevronSize, cy - chevronSize * 0.5f, GS!(1));
+			}
+		}
+
+		public float CalcWidth()
+		{
+			let font = DarkTheme.sDarkTheme.mSmallFont;
+			return Math.Min(font.GetWidth(mMenuBar.GetLaunchProfileLabel()) + GS!(44), GS!(260));
+		}
+	}
+
 	public enum WindowButtonKind
 	{
 		Minimize,
 		MaximizeRestore,
 		Close
 	}
-
 	public enum TitleBarActionKind
 	{
 		Build,
@@ -391,6 +426,11 @@ public class MenuBar : Widget
 	public List<WindowButton> mWindowButtons = new .() ~ delete _;
 	public List<TitleBarActionButton> mActionButtons = new .() ~ delete _;
 	public MenuToggleButton mMenuToggle;
+	public LaunchProfileButton mLaunchProfileButton;
+	public DarkComboBox mConfigComboBox;
+	public DarkComboBox mPlatformComboBox;
+	MenuWidget mLaunchProfileMenuWidget;
+	String mLastProfileLabel ~ delete _;
 	public bool mMenusVisible;
 	bool mPendingMenuHide;
 	Image mBuildIcon ~ delete _;
@@ -408,6 +448,11 @@ public class MenuBar : Widget
 		mMenuToggle.mMenuBar = this;
 		mMenuToggle.mOnMouseClick.Add(new (evt) => ToggleMenus());
 		AddWidget(mMenuToggle);
+
+		mLaunchProfileButton = new LaunchProfileButton();
+		mLaunchProfileButton.mMenuBar = this;
+		mLaunchProfileButton.mOnMouseClick.Add(new (evt) => ShowLaunchProfileMenu());
+		AddWidget(mLaunchProfileButton);
 
 		CreateActionButtons();
 	}
@@ -541,6 +586,22 @@ public class MenuBar : Widget
 		AddWidget(btn);
 	}
 
+	// Takes the workspace config/platform selectors from the status bar and hosts them in the
+	//  title bar, to the left of the launch profile selector
+	public void AdoptStatusOptions(DarkComboBox configComboBox, DarkComboBox platformComboBox)
+	{
+		mConfigComboBox = configComboBox;
+		mPlatformComboBox = platformComboBox;
+
+		mConfigComboBox.RemoveSelf();
+		mPlatformComboBox.RemoveSelf();
+		AddWidget(mConfigComboBox);
+		AddWidget(mPlatformComboBox);
+
+		ResizeComponents();
+		MarkDirty();
+	}
+
 	void ShowMenuButtons()
 	{
 		if (mMenusVisible)
@@ -589,6 +650,95 @@ public class MenuBar : Widget
 			mMenuToggle.SetVisible(true);
 		ResizeComponents();
 		MarkDirty();
+	}
+
+	public StringView GetLaunchProfileLabel()
+	{
+		if ((gApp == null) || (gApp.mWorkspace == null))
+			return "No Launch Profile";
+		return gApp.mWorkspace.GetActiveLaunchProfileLabel();
+	}
+
+	void UpdateLaunchProfileLabel()
+	{
+		let label = GetLaunchProfileLabel();
+		if ((mLastProfileLabel != null) && (StringView.Compare(mLastProfileLabel, label) == 0))
+			return;
+
+		String.NewOrSet!(mLastProfileLabel, label);
+		ResizeComponents();
+		MarkDirty();
+	}
+
+	void SelectLaunchProfile(StringView name)
+	{
+		if ((gApp == null) || (gApp.mWorkspace == null))
+			return;
+
+		gApp.mWorkspace.mActiveLaunchProfile.Set(name);
+		gApp.mWorkspace.SetChanged();
+		UpdateLaunchProfileLabel();
+	}
+
+	void ShowCreateLaunchProfile()
+	{
+		var dialog = new LaunchProfileDialog();
+		dialog.Init();
+		dialog.PopupWindow(gApp.mMainWindow);
+	}
+
+	void ShowEditLaunchProfiles()
+	{
+		var dialog = new LaunchProfilesDialog();
+		dialog.PopupWindow(gApp.mMainWindow);
+	}
+
+	void ShowLaunchProfileMenu()
+	{
+		if (mLaunchProfileMenuWidget != null)
+		{
+			mLaunchProfileMenuWidget.Close();
+			return;
+		}
+		if ((gApp == null) || (gApp.mWorkspace == null))
+			return;
+
+		let workspace = gApp.mWorkspace;
+		StringView activeName = workspace.GetActiveLaunchProfileLabel();
+
+		Menu menu = new Menu();
+		for (let project in workspace.mProjects)
+		{
+			if (!Workspace.IsExecutableProject(project))
+				continue;
+
+			let item = menu.AddItem(project.mProjectName);
+			if (StringView.Compare(project.mProjectName, activeName) == 0)
+				item.mIconImage = DarkTheme.sDarkTheme.GetImage(.Check);
+			item.mOnMenuItemSelected.Add(new (dlg) => SelectLaunchProfile(project.mProjectName));
+		}
+
+		for (let profile in workspace.mCustomLaunchProfiles)
+		{
+			let item = menu.AddItem(profile.mName);
+			if (StringView.Compare(profile.mName, activeName) == 0)
+				item.mIconImage = DarkTheme.sDarkTheme.GetImage(.Check);
+			item.mOnMenuItemSelected.Add(new (dlg) => SelectLaunchProfile(profile.mName));
+		}
+
+		menu.AddItem(null);
+		let createItem = menu.AddItem("Create New Profile...");
+		createItem.mOnMenuItemSelected.Add(new (dlg) => ShowCreateLaunchProfile());
+		let editItem = menu.AddItem("Edit Profiles...");
+		editItem.mOnMenuItemSelected.Add(new (dlg) => ShowEditLaunchProfiles());
+
+		mLaunchProfileMenuWidget = DarkTheme.sDarkTheme.CreateMenuWidget(menu);
+		mLaunchProfileMenuWidget.Init(mLaunchProfileButton, 0, mHeight);
+		mLaunchProfileMenuWidget.SetFocus();
+		mLaunchProfileMenuWidget.mOnRemovedFromParent.Add(new (widget, prevParent, widgetWindow) =>
+			{
+				mLaunchProfileMenuWidget = null;
+			});
 	}
 
 	public void ShowMenu(Button btn)
@@ -689,11 +839,38 @@ public class MenuBar : Widget
 		float actionWidth = mHeight;
 		float actionRight = mWidth - btnWidth * buttonCount - GS!(4);
 		int32 actionCount = (int32)mActionButtons.Count;
+		float actionLeft = actionRight - actionWidth * actionCount;
 		for (int32 i = 0; i < actionCount; i++)
 		{
 			float x = actionRight - actionWidth * (actionCount - i);
 			mActionButtons[i].Resize(x, 0, actionWidth, mHeight);
 		}
+
+		// Launch profile selector sits just before the action buttons
+		if (mLaunchProfileButton != null)
+		{
+			float profileRight = actionLeft - GS!(4);
+			float profileWidth = mLaunchProfileButton.CalcWidth();
+			mLaunchProfileButton.Resize(profileRight - profileWidth, 0, profileWidth, mHeight);
+		}
+
+		// Workspace config / platform selectors sit left of the launch profile selector
+		float comboHeight = mHeight;
+		float comboY = 0;
+		float comboWidth = GS!(110);
+		float comboGap = GS!(4);
+		float comboRight = mWidth - btnWidth * buttonCount - GS!(4);
+		if (mLaunchProfileButton != null)
+			comboRight = mLaunchProfileButton.mX - comboGap;
+
+		if (mPlatformComboBox != null)
+		{
+			mPlatformComboBox.Resize(comboRight - comboWidth, comboY, comboWidth, comboHeight);
+			comboRight = mPlatformComboBox.mX - comboGap;
+		}
+
+		if (mConfigComboBox != null)
+			mConfigComboBox.Resize(comboRight - comboWidth, comboY, comboWidth, comboHeight);
 	}
 
 	public override void RehupScale(float oldScale, float newScale)
@@ -730,6 +907,18 @@ public class MenuBar : Widget
 				(lx >= mMenuToggle.mX) && (lx < mMenuToggle.mX + mMenuToggle.mWidth) &&
 				(ly >= mMenuToggle.mY) && (ly < mMenuToggle.mY + mMenuToggle.mHeight))
 				return .NotHandled;
+			if ((mLaunchProfileButton != null) && (mLaunchProfileButton.mVisible) &&
+				(lx >= mLaunchProfileButton.mX) && (lx < mLaunchProfileButton.mX + mLaunchProfileButton.mWidth) &&
+				(ly >= mLaunchProfileButton.mY) && (ly < mLaunchProfileButton.mY + mLaunchProfileButton.mHeight))
+				return .NotHandled;
+			if ((mConfigComboBox != null) &&
+				(lx >= mConfigComboBox.mX) && (lx < mConfigComboBox.mX + mConfigComboBox.mWidth) &&
+				(ly >= mConfigComboBox.mY) && (ly < mConfigComboBox.mY + mConfigComboBox.mHeight))
+				return .NotHandled;
+			if ((mPlatformComboBox != null) &&
+				(lx >= mPlatformComboBox.mX) && (lx < mPlatformComboBox.mX + mPlatformComboBox.mWidth) &&
+				(ly >= mPlatformComboBox.mY) && (ly < mPlatformComboBox.mY + mPlatformComboBox.mHeight))
+				return .NotHandled;
 			for (let actionButton in mActionButtons)
 				if ((lx >= actionButton.mX) && (lx < actionButton.mX + actionButton.mWidth) && (ly >= actionButton.mY) && (ly < actionButton.mY + actionButton.mHeight))
 					return .NotHandled;
@@ -746,6 +935,8 @@ public class MenuBar : Widget
 	public override void Update()
 	{
 		base.Update();
+
+		UpdateLaunchProfileLabel();
 
 		if (mPendingMenuHide)
 		{
@@ -798,6 +989,24 @@ public class MenuBar : Widget
 		if ((mWidgetWindow == null) || (!mWidgetWindow.mWindowFlags.HasFlag(.ClientDecorations)))
 			return;
 
+		// Separate the launch profile selector from the action buttons
+		if ((mLaunchProfileButton != null) && (mLaunchProfileButton.mVisible) && (mActionButtons.Count > 0))
+		{
+			float separatorX = mLaunchProfileButton.mX + mLaunchProfileButton.mWidth + GS!(1);
+			float separatorMargin = GS!(5);
+			using (g.PushColor(Color.Mult(DarkTheme.COLOR_TEXT, Color.Get(0.20f))))
+				g.FillRect(separatorX, separatorMargin, GS!(1), mHeight - separatorMargin * 2);
+		}
+
+		// Separate the config/platform selectors from the launch profile selector
+		if ((mLaunchProfileButton != null) && (mLaunchProfileButton.mVisible) && (mPlatformComboBox != null))
+		{
+			float separatorX = mLaunchProfileButton.mX - GS!(3);
+			float separatorMargin = GS!(5);
+			using (g.PushColor(Color.Mult(DarkTheme.COLOR_TEXT, Color.Get(0.20f))))
+				g.FillRect(separatorX, separatorMargin, GS!(1), mHeight - separatorMargin * 2);
+		}
+
 		// Separate the action buttons from the window controls
 		if ((mActionButtons.Count > 0) && (mWindowButtons.Count > 0))
 		{
@@ -812,6 +1021,10 @@ public class MenuBar : Widget
 		if (!String.IsNullOrEmpty(title))
 		{
 			float rightInset = mWindowButtons.Count * GS!(46) + mActionButtons.Count * GS!(32) + GS!(4);
+			if ((mConfigComboBox != null) && (mConfigComboBox.mVisible))
+				rightInset = mWidth - mConfigComboBox.mX + GS!(8);
+			else if ((mLaunchProfileButton != null) && (mLaunchProfileButton.mVisible))
+				rightInset = mWidth - mLaunchProfileButton.mX + GS!(8);
 			float leftInset = 0;
 			if (mMenusVisible)
 			{

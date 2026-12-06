@@ -549,6 +549,8 @@ namespace IDE
 				delete _;
 			}
         public Project mStartupProject;
+		public List<LaunchProfile> mCustomLaunchProfiles = new .() ~ DeleteContainerAndItems!(_);
+		public String mActiveLaunchProfile = new .() ~ delete _;
 		public bool mLoading;
 		public bool mNeedsCreate;
         public bool mHasChanged;
@@ -594,6 +596,82 @@ namespace IDE
 			{
 				return (mName != null) || (IsDebugSession);
 			}
+		}
+
+		public static bool IsExecutableProject(Project project)
+		{
+			if (project == null)
+				return false;
+
+			let targetType = project.mGeneralOptions.mTargetType;
+			return (targetType == .BeefConsoleApplication) ||
+				(targetType == .BeefGUIApplication) ||
+				(targetType == .C_ConsoleApplication) ||
+				(targetType == .C_GUIApplication) ||
+				(targetType == .BeefApplication_StaticLib) ||
+				(targetType == .BeefApplication_DynamicLib);
+		}
+
+		public Project FindExecutableProject(StringView name)
+		{
+			let project = FindProject(name);
+			if (IsExecutableProject(project))
+				return project;
+			return null;
+		}
+
+		public LaunchProfile FindCustomLaunchProfile(StringView name)
+		{
+			for (let profile in mCustomLaunchProfiles)
+				if (StringView.Compare(profile.mName, name, true) == 0)
+					return profile;
+			return null;
+		}
+
+		public LaunchProfile GetActiveLaunchProfile()
+		{
+			if (mActiveLaunchProfile.IsEmpty)
+				return null;
+
+			let profile = FindCustomLaunchProfile(mActiveLaunchProfile);
+			if (profile == null)
+				return null;
+
+			if (profile.mBaseProject == null)
+				profile.mBaseProject = FindExecutableProject(profile.mBaseProjectName);
+			return profile;
+		}
+
+		// The project which Run / Debug should target
+		public Project GetLaunchProject()
+		{
+			let profile = GetActiveLaunchProfile();
+			if ((profile != null) && (profile.mBaseProject != null))
+				return profile.mBaseProject;
+
+			if (!mActiveLaunchProfile.IsEmpty)
+			{
+				let project = FindExecutableProject(mActiveLaunchProfile);
+				if (project != null)
+					return project;
+			}
+
+			return mStartupProject;
+		}
+
+		public StringView GetActiveLaunchProfileLabel()
+		{
+			if (!mActiveLaunchProfile.IsEmpty)
+			{
+				if ((FindCustomLaunchProfile(mActiveLaunchProfile) != null) ||
+					(FindExecutableProject(mActiveLaunchProfile) != null))
+					return mActiveLaunchProfile;
+			}
+
+			if (IsExecutableProject(mStartupProject))
+				return mStartupProject.mProjectName;
+
+			return "No Launch Profile";
 		}
 
         public void SetChanged()
@@ -754,10 +832,24 @@ namespace IDE
 			{
 				if (mStartupProject != null)
 					data.Add("StartupProject", mStartupProject.mProjectName);
+				if (!mActiveLaunchProfile.IsEmpty)
+					data.Add("ActiveLaunchProfile", mActiveLaunchProfile);
 				WriteStrings("PreprocessorMacros", mBeefGlobalOptions.mPreprocessorMacros);
 				//data.ConditionalAdd("TargetTriple", mBeefGlobalOptions.mTargetTriple, "");
 				WriteDistinctOptions(mBeefGlobalOptions.mDistinctBuildOptions);
 				data.RemoveIfEmpty();
+			}
+
+			if (!mCustomLaunchProfiles.IsEmpty)
+			{
+				using (data.CreateArray("LaunchProfiles"))
+				{
+					for (let profile in mCustomLaunchProfiles)
+					{
+						using (data.CreateObject())
+							profile.Serialize(data);
+					}
+				}
 			}
 
 			if (!mProjectSpecs.IsEmpty)
@@ -1158,6 +1250,8 @@ namespace IDE
         {
 			DeleteDictionaryAndKeysAndValues!(mConfigs);
 			mConfigs = new Dictionary<String, Config>();
+			ClearAndDeleteItems!(mCustomLaunchProfiles);
+			mActiveLaunchProfile.Clear();
 
 			if (data.Contains("Extensions"))
 			{
@@ -1326,6 +1420,29 @@ namespace IDE
 				let project = FindProject(projName);
 				if (project != null)
 					project.mLocked = false;
+			}
+
+			if (data.Contains("LaunchProfiles"))
+			{
+				for (data.Enumerate("LaunchProfiles"))
+				{
+					var profile = new LaunchProfile();
+					if (profile.Deserialize(data))
+					{
+						profile.mBaseProject = FindProject(profile.mBaseProjectName);
+						profile.mIsCustom = true;
+					}
+
+					if (profile.mBaseProject != null)
+						mCustomLaunchProfiles.Add(profile);
+					else
+						delete profile;
+				}
+			}
+
+			using (data.Open("Workspace"))
+			{
+				data.GetString("ActiveLaunchProfile", mActiveLaunchProfile);
 			}
 
 			if (data.Contains("WorkspaceFolders"))

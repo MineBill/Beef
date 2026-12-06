@@ -1681,7 +1681,7 @@ namespace IDE
 			case .NormalTargeted(let projectName):
 				targetedProject = gApp.mWorkspace.FindProject(projectName);
 			case .DebugAfter, .RunAfter, .WhileRunning:
-				targetedProject = gApp.mWorkspace.mStartupProject;
+				targetedProject = gApp.GetLaunchProject();
 			case .Test:
 				if ((gApp.mTestManager != null) && (gApp.mTestManager.mTargetTestProject != null))
 					targetedProject = gApp.mWorkspace.FindProject(gApp.mTestManager.mTargetTestProject);

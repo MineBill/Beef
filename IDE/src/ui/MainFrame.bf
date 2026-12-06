@@ -29,6 +29,7 @@ namespace IDE.ui
 
             mMenuBar = new MenuBar();
             AddWidget(mMenuBar);
+            mMenuBar.AdoptStatusOptions(mStatusBar.mConfigComboBox, mStatusBar.mPlatformComboBox);
         }
 
         public void Reset()

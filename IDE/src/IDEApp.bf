@@ -5011,7 +5011,7 @@ namespace IDE
 			{
 				mOutputPanel.Clear();
 				OutputLine("Hot Compiling...");
-				Project runningProject = mWorkspace.mStartupProject;
+				Project runningProject = GetLaunchProject();
 				Compile(compileKind, runningProject);
 			}
 		}
@@ -10745,6 +10745,16 @@ namespace IDE
 			return project.GetOptions(configSelection.mConfig, configSelection.mPlatform);
 		}
 
+		public Project GetLaunchProject()
+		{
+			return mWorkspace.GetLaunchProject();
+		}
+
+		public LaunchProfile GetActiveLaunchProfile()
+		{
+			return mWorkspace.GetActiveLaunchProfile();
+		}
+
 		public bool IsProjectEnabled(Project project)
 		{
 			return GetCurProjectOptions(project) != null;
@@ -12759,37 +12769,38 @@ namespace IDE
 		{
 			Debug.Assert(mBuildContext == null);
 
-			if (mWorkspace.mStartupProject != null)
+			var launchProject = GetLaunchProject();
+			if (launchProject != null)
 			{
-				if ((mWorkspace.mStartupProject.IsEmpty) && (!mWorkspace.IsDebugSession))
+				if ((launchProject.IsEmpty) && (!mWorkspace.IsDebugSession))
 				{
 #if !CLI
 					DarkDialog dlg = new DarkDialog("Initialize Project?",
-						scope String()..AppendF("Project '{}' does not contain any source code. Do you want to auto-generate some startup code?", mWorkspace.mStartupProject.mProjectName)
+						scope String()..AppendF("Project '{}' does not contain any source code. Do you want to auto-generate some startup code?", launchProject.mProjectName)
 						, DarkTheme.sDarkTheme.mIconError);
 					dlg.mWindowFlags |= .Modal;
 					dlg.AddYesNoButtons(new (dlg) =>
 					{
-						AutoGenerateStartupCode(mWorkspace.mStartupProject);
+						AutoGenerateStartupCode(launchProject);
 					},
 						new (dlg) =>
 					{
 					});
 					dlg.PopupWindow(GetActiveWindow());
 #else
-					OutputErrorLine("The project '{}' does not contain any source code. Run with '-generate' to auto-generate some startup code.", mWorkspace.mStartupProject.mProjectName);
+					OutputErrorLine("The project '{}' does not contain any source code. Run with '-generate' to auto-generate some startup code.", launchProject.mProjectName);
 #endif
 					OutputLine("Aborted - no startup project code found.");
 					return false;
 				}
 			}
 
-			if ((compileKind != .Test) && (mWorkspace.mStartupProject != null) && (mWorkspace.mStartupProject.mGeneralOptions.mTargetType == .BeefTest))
+			if ((compileKind != .Test) && (launchProject != null) && (launchProject.mGeneralOptions.mTargetType == .BeefTest))
 			{
 #if CLI
-				OutputErrorLine("Test project '{}' has been selected as the Startup Project. Use '-test' to run tests.", mWorkspace.mStartupProject.mProjectName);
+				OutputErrorLine("Test project '{}' has been selected as the Startup Project. Use '-test' to run tests.", launchProject.mProjectName);
 #else
-				OutputErrorLine("Test project '{}' has been selected as the Startup Project. Use the 'Test' menu to run or debug tests.", mWorkspace.mStartupProject.mProjectName);
+				OutputErrorLine("Test project '{}' has been selected as the Startup Project. Use the 'Test' menu to run or debug tests.", launchProject.mProjectName);
 #endif
 				return false;
 			}
@@ -13148,17 +13159,17 @@ namespace IDE
 		{
 			mProfilePanel.Clear();
 
-			if (mWorkspace.mStartupProject == null)
+			var project = GetLaunchProject();
+			if (project == null)
 			{
-				OutputErrorLine("No startup project started");
+				OutputErrorLine("No launch target started");
 				return false;
 			}
-			var project = mWorkspace.mStartupProject;
 			var workspaceOptions = GetCurWorkspaceOptions();
 			var options = GetCurProjectOptions(project);
 			if (options == null)
 			{
-				OutputErrorLine("Startup project '{0}' not enabled", mWorkspace.mStartupProject.mProjectName);
+				OutputErrorLine("Launch project '{0}' not enabled", project.mProjectName);
 				return false;
 			}
 
@@ -13182,6 +13193,21 @@ namespace IDE
 
 			String launchPath = scope String();
 			Path.GetAbsolutePath(launchPathRel, workingDir, launchPath);
+
+			// A custom launch profile can override the arguments and the process working directory
+			var launchProfile = GetActiveLaunchProfile();
+			if ((launchProfile != null) && (launchProfile.mBaseProject == project))
+			{
+				arguments.Clear();
+				ResolveConfigString(mPlatformName, workspaceOptions, project, options, launchProfile.mArguments, "launch profile arguments", arguments);
+
+				if (!launchProfile.mWorkingDirectory.IsEmpty)
+				{
+					var profileWorkingDirRel = scope String();
+					ResolveConfigString(mPlatformName, workspaceOptions, project, options, launchProfile.mWorkingDirectory, "launch profile working directory", profileWorkingDirRel);
+					Path.GetAbsolutePath(profileWorkingDirRel, project.mProjectDir, workingDir);
+				}
+			}
 
 			String targetPath = scope .();
 			ResolveConfigString(mPlatformName, workspaceOptions, project, options, "$(TargetPath)", "Target path", targetPath);
