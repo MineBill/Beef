@@ -85,9 +85,12 @@ namespace Beefy.theme.dark
 
             set
 			{
+				bool changed = (mLabel == null) || (StringView.Compare(mLabel, value) != 0);
 				String.NewOrSet!(mLabel, value);
 				if (mEditWidget != null)
 					mEditWidget.SetText(mLabel);
+				if (changed)
+					MarkDirty();
 			} 
         }
 
@@ -117,45 +120,45 @@ namespace Beefy.theme.dark
                 return;
             }
 
-            if ((mFrameKind == .OnWindow) || (mFrameKind == .Frameless))
-            {
-                using (g.PushColor(DarkTheme.COLOR_EDITBOX))
-                    g.FillRoundedRect(0, GS!(-2), mWidth, mHeight, radius);
-            }
-            else
-            {
-                if (mBkgColor != 0)
-                {
-                    using (g.PushColor(mBkgColor))
-                        g.FillRect(0, 0, mWidth, mHeight);
-                }
-                yOfs = 2.0f;
-            }
-
             if (mEditWidget == null)
             {
-                using (g.PushColor(mDisabled ? 0x80FFFFFF : Color.White))
+                // Preview style shared with the title bar launch profile dropdown: no frame,
+                //  hover highlight, label, and a chevron
+                float hoverInset = GS!(3);
+                if ((!mDisabled) && (mMouseOver || mMouseDown))
                 {
-                    g.Draw(DarkTheme.sDarkTheme.mImages[(int32)DarkTheme.ImageIdx.ComboEnd], mWidth - GS!(25), (mHeight - GS!(24)) / 2 + yOfs);
-
-                    g.SetFont(DarkTheme.sDarkTheme.mSmallFont);
-					String label = scope String();
-					GetLabel(label);
-                    if (label != null)
-                    {
-						float fontHeight = g.mFont.GetHeight();
-
-                        //g.DrawString(label, mLabelX, (mHeight - GS!(24)) / 2, mLabelAlign, mWidth - mLabelX - GS!(24), FontOverflowMode.Ellipsis);
-						using (g.PushColor(DarkTheme.COLOR_TEXT))
-							g.DrawString(label, mLabelX, (mHeight - fontHeight) / 2 - (int)GS!(3.5f), mLabelAlign, mWidth - mLabelX - GS!(24), FontOverflowMode.Ellipsis);
-                    }
+                    using (g.PushColor(Color.Mult(DarkTheme.COLOR_TEXT, Color.Get(mMouseDown ? 0.16f : 0.08f))))
+                        g.FillRoundedRect(hoverInset, hoverInset, mWidth - hoverInset * 2, mHeight - hoverInset * 2, radius);
                 }
 
-				if (mHasFocus)
-				{
-				    using (g.PushColor(DarkTheme.COLOR_SELECTED_OUTLINE))
-				        g.DrawBox(DarkTheme.sDarkTheme.GetImage(.Outline), GS!(2), 0, mWidth - GS!(4), mHeight - GS!(4));
-				}
+                g.SetFont(DarkTheme.sDarkTheme.mSmallFont);
+
+                float chevronSize = GS!(4);
+                float chevronPad = GS!(10);
+                float labelRight = mWidth - chevronPad - chevronSize * 3;
+
+                String label = scope String();
+                GetLabel(label);
+                if (!label.IsEmpty)
+                {
+                    float fontHeight = g.mFont.GetHeight();
+                    using (g.PushColor(mDisabled ? DarkTheme.COLOR_TEXT_DISABLED : DarkTheme.COLOR_TEXT))
+                        g.DrawString(label, mLabelX, (mHeight - fontHeight) * 0.5f, mLabelAlign, Math.Max(0, labelRight - mLabelX), FontOverflowMode.Ellipsis);
+                }
+
+                using (g.PushColor(mDisabled ? 0x80FFFFFF : DarkTheme.COLOR_TEXT))
+                {
+                    float cx = mWidth - chevronPad - chevronSize;
+                    float cy = mHeight * 0.5f;
+                    g.DrawLine(cx - chevronSize, cy - chevronSize * 0.5f, cx, cy + chevronSize * 0.5f, GS!(1));
+                    g.DrawLine(cx, cy + chevronSize * 0.5f, cx + chevronSize, cy - chevronSize * 0.5f, GS!(1));
+                }
+
+                if (mHasFocus)
+                {
+                    using (g.PushColor(DarkTheme.COLOR_SELECTED_OUTLINE))
+                        g.OutlineRoundedRect(GS!(1), GS!(1), mWidth - GS!(2), mHeight - GS!(2), radius, borderWidth);
+                }
             }
 
 			/*using (g.PushColor(0x1FFF0000))

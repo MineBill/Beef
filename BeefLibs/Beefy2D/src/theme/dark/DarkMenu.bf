@@ -38,6 +38,8 @@ namespace Beefy.theme.dark
 
 				using (g.PushColor(mMenuItem.mDisabled ? DarkTheme.COLOR_TEXT_DISABLED : DarkTheme.COLOR_TEXT))
 				{
+					float labelY = GS!(-2) + (mHeight - g.mFont.GetLineSpacing()) * 0.5f;
+
 					StringView leftStr = mMenuItem.mLabel;
 					StringView rightStr = default;
 					int barIdx = leftStr.IndexOf('|');
@@ -47,14 +49,19 @@ namespace Beefy.theme.dark
 						leftStr.RemoveToEnd(barIdx);
 					}
 
-					DarkTheme.DrawUnderlined(g, leftStr, GS!(30), GS!(-2));
+					DarkTheme.DrawUnderlined(g, leftStr, GS!(30), labelY);
 
 					if (!rightStr.IsEmpty)
-						g.DrawString(rightStr, mWidth - GS!(8), GS!(-2), .Right);
+						g.DrawString(rightStr, mWidth - GS!(8), labelY, .Right);
 				}
 
                 if (mMenuItem.mIconImage != null)
-                    g.Draw(mMenuItem.mIconImage, GS!(4), 0);
+                {
+                    float iconY = 0;
+                    if (let iconImage = mMenuItem.mIconImage as Image)
+                        iconY = (mHeight - iconImage.mHeight) * 0.5f;
+                    g.Draw(mMenuItem.mIconImage, GS!(4), iconY);
+                }
             }
 
             if (mMenuItem.IsParent)
@@ -93,7 +100,9 @@ namespace Beefy.theme.dark
 				mSubMenu.mSelectIdx = 0;
 			else
 				mSubMenu.mWindowFlags = .ClientSized | .NoActivate | .DestAlpha | .FakeFocus;
-            mSubMenu.Init(mWidgetWindow.mRootWidget, mX + mWidth + GS!(10), mY);
+
+            // Anchor the submenu to this item so it stays aligned through menu insets/scroll offsets
+            mSubMenu.Init(this, mWidth + GS!(6), 0);
             mSubMenu.mMenu.mOnMenuClosed.Add(new => SubMenuClosed);
             mSubMenu.mParentMenuItemWidget = this;
 			mMenuWidget.mOpeningSubMenu = false;
@@ -188,41 +197,53 @@ namespace Beefy.theme.dark
         public float mDrawHeight;
 		public float mDrawY;
 
+		public static float GetShadowMargin()
+		{
+			return GS!(10);
+		}
+
         public void DrawSelf(Graphics g)
         {
             base.Draw(g);
 
+            float margin = GetShadowMargin();
+            float surfaceWidth = Math.Max(0, mWidth - margin * 2);
             float radius = DarkTheme.SURFACE_RADIUS * DarkTheme.sScale;
-            g.FillRoundedRectShadow(0, mDrawY, mWidth - GS!(8), mDrawHeight - GS!(8),
+            g.FillRoundedRectShadow(margin, mDrawY, surfaceWidth, mDrawHeight,
                 radius, DarkTheme.SHADOW_RADIUS * DarkTheme.sScale, DarkTheme.COLOR_SHADOW);
 
             base.Draw(g);
             using (g.PushColor(DarkTheme.COLOR_MENU))
-                g.FillRoundedRect(0, mDrawY, mWidth - GS!(8), mDrawHeight - GS!(8), radius);
+                g.FillRoundedRect(margin, mDrawY, surfaceWidth, mDrawHeight, radius);
         }
 
         public override void DrawAll(Graphics g)
         {
+            float margin = GetShadowMargin();
+            float surfaceWidth = Math.Max(0, mWidth - margin * 2);
+            float surfaceHeight = Math.Max(0, mHeight - margin * 2);
+
             float toDeg = Math.PI_f * 0.4f;
             float toVal = Math.Sin(toDeg);
             float curvedOpenPct = Math.Min(1.0f, (float)Math.Sin(mShowPct * toDeg) / toVal + 0.01f);
 			
-            mDrawHeight = Math.Min(curvedOpenPct * mHeight + GS!(20), mHeight);
+            mDrawHeight = Math.Min(curvedOpenPct * surfaceHeight + GS!(20), surfaceHeight);
 			if (mReverse)
 			{
-				mDrawY = mHeight - mDrawHeight;
+				mDrawY = mHeight - margin - mDrawHeight;
 			}
 			else
 			{
-				mDrawY = 0;
+				mDrawY = margin;
 			}
 
-            using (g.PushClip(0, mDrawY, mWidth, mDrawHeight))
+            // The shadow is drawn outside the surface, so clip it to the whole window
+            using (g.PushClip(0, 0, mWidth, mHeight))
             {
                 DrawSelf(g);
             }
 
-            using (g.PushClip(0, mDrawY, mWidth, mDrawHeight - GS!(10)))
+            using (g.PushClip(margin, mDrawY, surfaceWidth, mDrawHeight))
             {
                 //using (g.PushColor(Color.Get(Math.Min(1.0f, curvedOpenPct * 1.5f))))
                 base.DrawAll(g);
@@ -270,7 +291,7 @@ namespace Beefy.theme.dark
         {
             mFont = DarkTheme.sDarkTheme.mSmallFont;
 			mBoldFont = DarkTheme.sDarkTheme.mSmallBoldFont;
-            mItemSpacing = mFont.GetLineSpacing();
+            mItemSpacing = mFont.GetLineSpacing() + GS!(4);
             mWindowFlags |= BFWindow.Flags.DestAlpha;
 
             mPopupInsets.Set(GS!(2), GS!(2), GS!(10), GS!(10));
@@ -281,7 +302,7 @@ namespace Beefy.theme.dark
 			base.RehupScale(oldScale, newScale);
 			mFont = DarkTheme.sDarkTheme.mSmallFont;
 			mBoldFont = DarkTheme.sDarkTheme.mSmallBoldFont;
-			mItemSpacing = mFont.GetLineSpacing();
+			mItemSpacing = mFont.GetLineSpacing() + GS!(4);
 			mPopupInsets.Set(GS!(2), GS!(2), GS!(10), GS!(10));
 		}
 
@@ -296,9 +317,15 @@ namespace Beefy.theme.dark
         public override MenuContainer CreateMenuContainer()
         {
             DarkMenuContainer menuContainer = new DarkMenuContainer();
-            menuContainer.mScrollbarInsets.Set(GS!(2), 0, GS!(10), GS!(10));
+            float margin = DarkMenuContainer.GetShadowMargin();
+            menuContainer.mScrollbarInsets.Set(margin, margin, margin, margin);
             //menuContainer.mScrollContentInsets = new Insets(0, 0, 0, 0);
             return menuContainer;
+        }
+
+        public override float GetShadowMargin()
+        {
+            return DarkMenuContainer.GetShadowMargin();
         }
 
         public override MenuItemWidget CreateMenuItemWidget(Menu menuItem)
@@ -372,7 +399,7 @@ namespace Beefy.theme.dark
 
             float mDrawHeight = mHeight;
             using (g.PushColor(DarkTheme.COLOR_SURFACE_BORDER))
-                g.FillRect(GS!(18), GS!(2), DarkTheme.SURFACE_BORDER_WIDTH * DarkTheme.sScale, mDrawHeight - GS!(4));
+                g.FillRect(GS!(26), GS!(4), DarkTheme.SURFACE_BORDER_WIDTH * DarkTheme.sScale, mDrawHeight - GS!(8));
 
             g.SetFont(mFont);
             for (int32 itemIdx = 0; itemIdx < mItemWidgets.Count; itemIdx++)
@@ -380,12 +407,12 @@ namespace Beefy.theme.dark
 #unwarn
                 MenuItemWidget item = (MenuItemWidget)mItemWidgets[itemIdx];
                 
-                float curY = GS!(2) + mItemSpacing * itemIdx;
+                float curY = GS!(4) + mItemSpacing * itemIdx;
 
                 if (itemIdx == mSelectIdx)
                 {
                     using (g.PushColor(DarkTheme.COLOR_MENU_FOCUSED))
-                        g.FillRoundedRect(GS!(4), curY, mWidth - GS!(10), mItemSpacing - GS!(2),
+                        g.FillRoundedRect(GS!(4), curY, mWidth - GS!(8), mItemSpacing - GS!(2),
                             DarkTheme.SURFACE_RADIUS * DarkTheme.sScale);
                 }
 
@@ -409,7 +436,7 @@ namespace Beefy.theme.dark
         public override void ResizeComponents()
         {
             float maxWidth = 0;
-            float curY = GS!(2);
+            float curY = GS!(4);
             for (MenuItemWidget item in mItemWidgets)
             {
 				if (item.mMenuItem.mWidget != null)
@@ -422,7 +449,7 @@ namespace Beefy.theme.dark
 	                if (item.mMenuItem.mLabel != null)
 	                    maxWidth = Math.Max(maxWidth, mFont.GetWidth(item.mMenuItem.mLabel));
 	                
-	                item.Resize(0, curY, mWidth - GS!(8), mItemSpacing);
+	                item.Resize(0, curY, mWidth, mItemSpacing);
 	                item.mMouseInsets = new Insets(0, GS!(6), 0, 0);
 	                curY += mItemSpacing;
 				}
@@ -437,7 +464,7 @@ namespace Beefy.theme.dark
 				if (item.mMenuItem.mWidget != null)
 				{
 					mWidth = item.mMenuItem.mWidget.mWidth + GS!(6);
-					mHeight = item.mMenuItem.mWidget.mHeight + GS!(4);
+					mHeight = item.mMenuItem.mWidget.mHeight + GS!(8);
 					return;
 				}
 

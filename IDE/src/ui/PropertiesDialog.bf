@@ -623,6 +623,7 @@ namespace IDE.ui
 			mPropPage.mFlags = flags;
 
             mPropPage.mPropertiesListView = new PropListView();
+			mPropPage.mPropertiesListView.mChildHeight = GS!(24);
 			mPropPage.mPropertiesListView.mAutoFocus = false;
             mPropPage.mPropertiesListView.mAllowMultiSelect = false;
             mPropPage.mPropertiesListView.mHiliteOffset = GS!(-2);
@@ -660,12 +661,11 @@ namespace IDE.ui
 			}
 
 			var listView = mPropPage.mPropertiesListView;
-			float lineSpacing = listView.mFont.GetLineSpacing();
 			if (searchStr.IsEmpty)
 			{
 				listView.GetRoot().WithItems(scope (item) =>
 					{
-						item.mSelfHeight = lineSpacing;
+						item.mSelfHeight = listView.mChildHeight;
 					});
 			}
 			else
@@ -697,7 +697,7 @@ namespace IDE.ui
 							var checkItem = listViewItem;
 							while (checkItem != listView.GetRoot())
 							{
-								checkItem.mSelfHeight = lineSpacing;
+								checkItem.mSelfHeight = listView.mChildHeight;
 								checkItem = checkItem.mParentItem;
 							}
 						}
@@ -907,8 +907,8 @@ namespace IDE.ui
 
 				float xPos;
 				float yPos;
-				editItem.SelfToOtherTranslate(editItem.mListView, 0, -1, out xPos, out yPos);
-				Rect rect = .(xPos, yPos, GetValueEditWidth(editItem), GS!(20));
+				editItem.SelfToOtherTranslate(editItem.mListView, 0, 0, out xPos, out yPos);
+				Rect rect = .(xPos, yPos, GetValueEditWidth(editItem), editItem.mHeight);
 				propEntry.mEditInsets?.ApplyTo(ref rect);
 
 				if (mPropEditWidget.mEditWidgetContent.mIsMultiline)
@@ -936,7 +936,6 @@ namespace IDE.ui
         {
             var item = (CategoryListViewItem)parent.CreateChildItem();
             item.Label = name;
-            item.mFocusColor = Color.Mult(DarkTheme.COLOR_TEXT, 0xFFA0A0A0);
             item.mOnMouseDown.Add(new => CategoryValueClicked);
 			var categoryType;
 			if (categoryType < 0)
@@ -1350,7 +1349,7 @@ namespace IDE.ui
 				editWidget.mEditWidgetContent.mIsReadOnly = true;
 
 			editWidget.mScrollContentInsets.Set(GS!(3), GS!(3), GS!(1), GS!(3));
-			editWidget.Content.mTextInsets.Set(GS!(-3), GS!(2), 0, GS!(2));
+			editWidget.Content.mTextInsets.Set(GS!(0), GS!(2), GS!(0), GS!(2));
 			//editWidget.RehupSize();
             if (subValueIdx != -1)
             {
@@ -1964,6 +1963,8 @@ namespace IDE.ui
 				subItem = (DarkListViewItem)item.GetSubItem(1);
 			else
 		    	subItem = (DarkListViewItem)item.CreateSubItem(1);
+			subItem.mSelfHeight = GS!(40);
+			subItem.mHeight = GS!(40);
 
 			if (mCurPropertiesTargets == null)
 			{
@@ -2077,9 +2078,10 @@ namespace IDE.ui
 					{
 				        var comboBox = new DarkComboBox();
 				        comboBox.mFrameKind = .Transparent;
+				        comboBox.mLabelAlign = .Left;
 				        comboBox.mPopulateMenuAction.Add(new (menu) => { PopulateComboBox(menu, propEntries); });
 				        subItem.AddWidget(comboBox);
-				        subItem.mOnResized.Add(new (evt) => { comboBox.Resize(0, 0, GetValueEditWidth(subItem), subItem.mHeight + 1); });
+				        subItem.mOnResized.Add(new (evt) => { comboBox.Resize(0, 0, GetValueEditWidth(subItem), subItem.mHeight); });
 				        propEntry.mComboBoxes = new List<DarkComboBox>();
 				        propEntry.mComboBoxes.Add(comboBox);
 						subItem.mOnMouseDown.Add(new (evt) =>

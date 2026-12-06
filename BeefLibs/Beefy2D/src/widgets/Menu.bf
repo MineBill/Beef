@@ -187,6 +187,12 @@ namespace Beefy.widgets
             return new MenuContainer();
         }
 
+        // Extra window margin reserved for the popup shadow
+        public virtual float GetShadowMargin()
+        {
+            return 0;
+        }
+
         public virtual void ResizeComponents()
         {
         }
@@ -374,6 +380,12 @@ namespace Beefy.widgets
                 float screenHeight;
                 CalcContainerSize(screenX, screenY, menuContainer, allowScrollable, ref screenX, ref screenY, out screenWidth, out screenHeight);
 
+				// The container size includes the shadow margins, so shift the window to keep the
+				//  menu content aligned with its anchor
+				float shadowMargin = GetShadowMargin();
+				screenX -= shadowMargin;
+				screenY -= shadowMargin;
+
 				screenWidth = Math.Max(screenWidth, 32);
 				screenHeight = Math.Max(screenHeight, 32);
 
@@ -409,7 +421,11 @@ namespace Beefy.widgets
 
                 float screenWidth;
                 float screenHeight;
-                CalcContainerSize(x, y, menuContainer, allowScrollable, ref screenX, ref screenY, out screenWidth, out screenHeight);
+                CalcContainerSize(screenX, screenY, menuContainer, allowScrollable, ref screenX, ref screenY, out screenWidth, out screenHeight);
+
+				float shadowMargin = GetShadowMargin();
+				screenX -= shadowMargin;
+				screenY -= shadowMargin;
 
 				FixWindowPos(curWidgetWindow.mParent, ref screenY, ref screenHeight);
                 curWidgetWindow.Resize((int32)(screenX), (int32)(screenY),
