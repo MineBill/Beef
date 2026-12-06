@@ -213,13 +213,13 @@ namespace Beefy.theme.dark
 
 		public override void RehupScale(float oldScale, float newScale)
 		{
+			var listView = (DarkListView)mListView;
 			if (mOpenButton != null)
 			{
-				mOpenButton.Resize(((DarkListView)mListView).mOpenButtonX, 0, DarkTheme.sUnitSize, DarkTheme.sUnitSize);
+				mOpenButton.Resize(((DarkListView)mListView).mOpenButtonX, (listView.mChildHeight - listView.mFont.GetLineSpacing()) / 2.0f, DarkTheme.sUnitSize, DarkTheme.sUnitSize);
 			}
 
 			base.RehupScale(oldScale, newScale);
-			var listView = (DarkListView)mListView;
 			if (mX != 0)
 				mX = listView.mChildIndent;
 			if ((listView.mFont != null) && (mSelfHeight != 0))
@@ -295,8 +295,9 @@ namespace Beefy.theme.dark
             }*/
 
             DarkListView listView = (DarkListView)mListView;
+			let yOffset = (listView.mChildHeight - listView.mFont.GetLineSpacing()) / 2.0f;
             float labelOfs = GetLabelOffset();
-            float labelX = labelOfs + ((mColumnIdx == 0) ? ((DarkListView)mListView).mLabelX : GS!(120));
+            float labelX = labelOfs + ((mColumnIdx == 0) ? ((DarkListView)mListView).mLabelX : GS!(6));
             DarkListView darkListView = (DarkListView)listView;
             g.SetFont(mIsBold ? darkListView.mBoldFont : darkListView.mFont);
 
@@ -341,7 +342,7 @@ namespace Beefy.theme.dark
                     colorScope = g.PushColor(mIconImageColor);
 				float iconX = listView.mIconX + labelOfs;
 				if (labelX < mWidth)
-                	g.Draw(mIconImage, iconX, 0);
+                	g.Draw(mIconImage, iconX, yOffset);
                 if (colorScope != null)
                     colorScope.Dispose();
             }
@@ -367,7 +368,7 @@ namespace Beefy.theme.dark
 					FontOverflowMode overflowMode = ((nextContentColumn != -1) || (listView.mEndInEllipsis) || (mLabelRightInset > 0)) ? .Ellipsis : .Overflow;
 					if (listView.mWordWrap)
 						overflowMode = .Wrap;
-                    g.DrawString(mLabel, labelX, listView.mLabelY, .Left, wantWidth, overflowMode);
+                    g.DrawString(mLabel, labelX, listView.mLabelY + yOffset, .Left, wantWidth, overflowMode);
 				}
 
 				if (mOpenButton != null)
@@ -390,7 +391,8 @@ namespace Beefy.theme.dark
                 DarkTreeOpenButton treeOpenButton = new DarkTreeOpenButton();
                 treeOpenButton.mItem = this;
                 AddWidget(treeOpenButton);
-                treeOpenButton.Resize(((DarkListView)mListView).mOpenButtonX, 0, DarkTheme.sUnitSize, DarkTheme.sUnitSize);
+				let list =(DarkListView)mListView;
+                treeOpenButton.Resize(list.mOpenButtonX, (list.mChildHeight - list.mFont.GetLineSpacing()) / 2.0f, DarkTheme.sUnitSize, DarkTheme.sUnitSize);
                 mOpenButton = treeOpenButton;
             }
 
@@ -1025,6 +1027,7 @@ namespace Beefy.theme.dark
         public float mLabelX = DarkTheme.sUnitSize;
 		public float mLabelY = 0;
         public float mChildIndent = DarkTheme.sUnitSize;
+		public float mChildHeight = 0;
         public float mOpenButtonX = 0;
         public float mIconX = GS!(4);
         public float mHiliteOffset;        
@@ -1044,6 +1047,8 @@ namespace Beefy.theme.dark
             mFont = DarkTheme.sDarkTheme.mSmallFont;
             mBoldFont = DarkTheme.sDarkTheme.mSmallBoldFont;
 			mGridLinesColor = DarkTheme.COLOR_GRID;
+
+			mChildHeight = mFont.GetLineSpacing();
             SetShowHeader(true);
 			
         }

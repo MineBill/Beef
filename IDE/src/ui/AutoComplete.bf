@@ -1504,20 +1504,25 @@ namespace IDE.ui
 			int workspaceY;
 			int workspaceWidth;
 			int workspaceHeight;
-			BFApp.sApp.GetWorkspaceRect(out workspaceX, out workspaceY, out workspaceWidth, out workspaceHeight);
-			if (screenX + width > workspaceWidth)
-				screenX = workspaceWidth - width;
+			BFApp.sApp.GetWorkspaceRectFrom((int32)screenX, (int32)screenY, width, height, out workspaceX, out workspaceY, out workspaceWidth, out workspaceHeight);
+			int workspaceRight = workspaceX + workspaceWidth;
+			int workspaceBottom = workspaceY + workspaceHeight;
+			if (screenX + width > workspaceRight)
+				screenX = workspaceRight - width;
 			if (screenX < workspaceX)
 				screenX = workspaceX;
 
 			if (rootWidget == mAutoCompleteListWidget)
 			{
 				// May clip of bottom?
-				if (screenY + GetMaxWindowHeight() >= workspaceHeight)
+				if (screenY + GetMaxWindowHeight() >= workspaceBottom)
 				{
 					screenY = startScreenY - (height + GS!(16));
 				}
 			}
+
+			if (screenY < workspaceY)
+				screenY = workspaceY;
 
 			/*if (width > workspaceWidth)
 			{
