@@ -436,8 +436,6 @@ namespace Beefy.theme.dark
 		public Image mWindowTopImage;
         public Image mIconWarning;
         public Image mIconError;
-        Image mSvgProjectFolderIcon;
-        Image mSvgDocumentIcon;
 
 		public String[3] mUIFileNames = .(new String(), new String(), new String()) ~
 		{
@@ -462,8 +460,6 @@ namespace Beefy.theme.dark
 			for (var image in mImages)
 				delete image;
 			delete mThemeImage;
-			delete mSvgProjectFolderIcon;
-			delete mSvgDocumentIcon;
 			ClearImages2X();
 		}
 
@@ -531,24 +527,6 @@ namespace Beefy.theme.dark
 			var image = Image.LoadFromFile(fileName, .FatalError);
 			image.Scale(GS!(48) / image.mWidth);
 			return image;
-		}
-
-		Image LoadSvgIcon(StringView fileName)
-		{
-			let path = scope String()..Append(BFApp.sApp.mInstallDir, fileName);
-			return Image.LoadFromFile(path);
-		}
-
-		// Replaces an atlas image with an SVG icon while keeping the same Image instance, so
-		//  references held by list views and other widgets stay valid
-		void ApplySvgIcon(ImageIdx idx, Image svgIcon)
-		{
-			if (svgIcon == null)
-				return;
-
-			var image = mImages[(int32)idx];
-			image.CreateImageSegment(svgIcon, 0, 0, (int32)svgIcon.mWidth, (int32)svgIcon.mHeight);
-			image.SetDrawSize(sUnitSize, sUnitSize);
 		}
 
         public override void Init()
@@ -631,14 +609,6 @@ namespace Beefy.theme.dark
 			mTreeArrow = mImages[(int32) ImageIdx.TreeArrow].CreateImageSegment(1, 1, DarkTheme.sSrcImgUnitSize - 2, DarkTheme.sSrcImgUnitSize - 2);
 
 			mWindowTopImage = mImages[(int32)ImageIdx.Window].CreateImageSegment(2 * DarkTheme.sSrcImgScale, 2 * DarkTheme.sSrcImgScale, 16 * DarkTheme.sSrcImgScale, (int)Math.Ceiling(sScale));
-
-			// Replace selected atlas icons with SVG artwork
-			if (mSvgProjectFolderIcon == null)
-				mSvgProjectFolderIcon = LoadSvgIcon("images/MaterialSymbolsFolderRounded.svg");
-			if (mSvgDocumentIcon == null)
-				mSvgDocumentIcon = LoadSvgIcon("images/CooliconsFileText.svg");
-			ApplySvgIcon(.ProjectFolder, mSvgProjectFolderIcon);
-			ApplySvgIcon(.Document, mSvgDocumentIcon);
 
 			//mIconError.Scale(sScale);
 			//mIconWarning.Scale(sScale);
